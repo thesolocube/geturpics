@@ -105,7 +105,7 @@ class PhotoProcessingWorker:
             self.minio_service.upload_thumbnail(thumbnail_key, thumbnail_bytes)
 
             # 3. Détection et extraction des visages (Inférence IA)
-            logger.info("[3/4] Détection YuNet et calcul des embeddings SFace 128D...")
+            logger.info("[3/4] Détection faciale et calcul des embeddings 512D...")
             detected_faces = self.face_engine.extract_faces(raw_image_bytes)
             self.upload_face_crops(raw_image_bytes, event_id, photo_id, detected_faces)
 
@@ -176,7 +176,7 @@ class PhotoProcessingWorker:
                     break
 
     def enqueue_photos_requiring_reindex(self):
-        """Replanifie les photos persistées avec une version précédente du modèle."""
+        """Requeue photos whose stored embeddings were created by another model."""
         photos = self.db_service.photos_requiring_face_reindex()
         for photo in photos:
             payload = json.dumps({

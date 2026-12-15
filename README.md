@@ -14,7 +14,7 @@ Plateforme événementielle de gestion et de distribution intelligente de photos
 2. **Worker IA Asynchrone :**
    - Consommation asynchrone découplée via **RabbitMQ** (`photo.process.queue`).
    - Correction automatique de l'orientation EXIF et génération de miniatures optimisées (thumbnails).
-   - Détection des visages avec **YuNet** et calcul d'empreintes **SFace 128D** via OpenCV.
+   - Détection des visages et calcul d'empreintes biométriques (embeddings 512D) avec **InsightFace (ArcFace)**.
    - Stockage et indexation vectorielle HNSW dans **PostgreSQL / pgvector**.
 
 3. **Espace Invité :**
@@ -51,7 +51,7 @@ Plateforme événementielle de gestion et de distribution intelligente de photos
            │                         ┌────────────────┐         │ Insère visages
            └─────────────────────────┤   Worker IA    ├─────────┘
                                      │   (Python 3.11)│
-                                     │  YuNet + SFace  │
+                                     │  InsightFace   │
                                      └────────────────┘
 ```
 
@@ -59,11 +59,8 @@ Plateforme événementielle de gestion et de distribution intelligente de photos
 
 ## 🚀 Démarrage Rapide
 
-### Modèles faciaux
-- Le worker utilise les poids YuNet (détection, licence MIT) et SFace (reconnaissance, licence Apache 2.0) d'[OpenCV Zoo](https://github.com/opencv/opencv_zoo).
-- Les poids sont téléchargés depuis un commit OpenCV Zoo épinglé et leur SHA-256 est vérifié lors de la construction de l'image worker.
-- SFace génère des embeddings 128D. La migration Flyway V4 supprime les anciens embeddings/clusters incompatibles ; au démarrage, le worker remet en file les photos déjà traitées afin de les recalculer avec YuNet/SFace.
-- Le seuil de recherche initial est 0,363 (seuil de référence publié par OpenCV pour SFace) et doit être ajusté sur un jeu de validation représentatif avant une utilisation réelle.
+### Retour à InsightFace après YuNet/SFace
+La migration Flyway V5 rétablit les embeddings pgvector en 512D. Les embeddings et groupes SFace incompatibles sont supprimés; les photos originales restent intactes et sont remises en file pour être retraitées avec InsightFace `buffalo_s`.
 
 ### 1. Prérequis
 - [Docker Desktop](https://www.docker.com/) installé et démarré.

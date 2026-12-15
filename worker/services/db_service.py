@@ -50,7 +50,7 @@ class DatabaseService:
             raise
 
     def update_photo_processed(self, photo_id: str, thumbnail_key: str, width: int, height: int):
-        """Finalise une photo et enregistre la version du modèle qui l'a indexée."""
+        """Met à jour la photo avec ses dimensions réelles, sa miniature et son statut PROCESSED."""
         self._ensure_connection()
         try:
             with self.conn.cursor() as cur:
@@ -71,17 +71,16 @@ class DatabaseService:
             raise
 
     def insert_faces(self, photo_id: str, faces: list[dict]):
-        """Remplace les visages d'une photo par les embeddings SFace 128D."""
+        """Insère les visages détectés dans la table faces avec leur embedding pgvector 512D."""
         self._ensure_connection()
         try:
             with self.conn.cursor() as cur:
                 cur.execute("DELETE FROM faces WHERE photo_id = %s;", (photo_id,))
                 for face in faces:
                     embedding_str = "[" + ",".join(f"{v:.6f}" for v in face["embedding"]) + "]"
-                    if len(face["embedding"]) != config.FACE_EMBEDDING_DIMENSIONS:
+                    if len(face["embedding"]) != 512:
                         raise ValueError(
-                            f"Embedding invalide: {len(face['embedding'])} dimensions, "
-                            f"attendu {config.FACE_EMBEDDING_DIMENSIONS}."
+                            f"Embedding invalide: {len(face['embedding'])} dimensions, attendu 512."
                         )
                     bbox_json = json.dumps(face["bounding_box"])
                     score = face["score"]
@@ -94,8 +93,7 @@ class DatabaseService:
                         (photo_id, embedding_str, bbox_json, score, face.get("crop_key"))
                     )
             self.conn.commit()
-            logger.info("%d visage(s) SFace 128D enregistré(s) pour la photo %s.",
-                        len(faces), photo_id)
+            logger.info(f"{len(faces)} visage(s) inséré(s) avec succès pour la photo {photo_id}.")
         except Exception as e:
             self.conn.rollback()
             logger.error(f"Erreur lors de l'insertion des visages pour {photo_id}: {e}")

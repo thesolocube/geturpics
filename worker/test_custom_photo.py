@@ -174,7 +174,7 @@ def test_custom_photo(image_path: str):
             print(f"\n   👤 Visage #{idx} :")
             print(f"      • Confiance IA    : {score}%")
             print(f"      • Bounding Box    : {bbox}")
-            print(f"      • Empreinte SFace : {dim} dimensions (PostgreSQL pgvector)")
+            print(f"      • Empreinte 512D  : {dim} dimensions (stockée dans PostgreSQL pgvector)")
 
     cur.close()
     conn.close()

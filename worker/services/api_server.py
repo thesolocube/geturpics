@@ -40,7 +40,7 @@ class EmbeddingRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(400, {"error": "Impossible d'extraire l'image"})
                     return
 
-                # Détection YuNet et extraction de l'embedding SFace
+                # Inférence par l'IA InsightFace
                 faces = self.face_engine.extract_faces(image_bytes)
 
                 response_data = {
