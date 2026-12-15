@@ -28,13 +28,15 @@ CREATE TABLE IF NOT EXISTS photos (
     width INT,
     height INT,
     status VARCHAR(30) DEFAULT 'PENDING',
+    face_model_version VARCHAR(80),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE photos ADD COLUMN IF NOT EXISTS face_model_version VARCHAR(80);
 
 CREATE TABLE IF NOT EXISTS faces (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     photo_id UUID NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
-    embedding VECTOR(512) NOT NULL,
+    embedding VECTOR(128) NOT NULL,
     bounding_box JSONB NOT NULL,
     detection_score REAL,
     crop_key VARCHAR(255),

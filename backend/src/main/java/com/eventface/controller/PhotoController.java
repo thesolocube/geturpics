@@ -75,7 +75,7 @@ public class PhotoController {
             @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable("eventId") UUID eventId,
             @RequestParam("selfie") MultipartFile selfie,
-            @RequestParam(value = "threshold", required = false, defaultValue = "0.45") Double threshold
+            @RequestParam(value = "threshold", required = false, defaultValue = "0.363") Double threshold
     ) {
         PhotoSearchResponse search = photoService.searchPhotosBySelfie(eventId, selfie, threshold, principal);
         return ResponseEntity.ok().header("X-Guest-Search-Id", search.searchId().toString()).body(search.results());

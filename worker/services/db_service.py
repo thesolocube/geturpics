@@ -50,17 +50,18 @@ class DatabaseService:
             raise
 
     def update_photo_processed(self, photo_id: str, thumbnail_key: str, width: int, height: int):
-        """Met à jour la photo avec ses dimensions réelles, sa miniature et son statut PROCESSED."""
+        """Finalise une photo et enregistre la version du modèle qui l'a indexée."""
         self._ensure_connection()
         try:
             with self.conn.cursor() as cur:
                 cur.execute(
                     """
                     UPDATE photos 
-                    SET thumbnail_key = %s, width = %s, height = %s, status = 'PROCESSED'
+                    SET thumbnail_key = %s, width = %s, height = %s, status = 'PROCESSED',
+                        face_model_version = %s
                     WHERE id = %s;
                     """,
-                    (thumbnail_key, width, height, photo_id)
+                    (thumbnail_key, width, height, config.FACE_MODEL_VERSION, photo_id)
                 )
             self.conn.commit()
             logger.info(f"Photo {photo_id} finalisée avec succès (statut PROCESSED).")
@@ -70,16 +71,18 @@ class DatabaseService:
             raise
 
     def insert_faces(self, photo_id: str, faces: list[dict]):
-        """Insère les visages détectés dans la table faces avec leur embedding pgvector 512D."""
-        if not faces:
-            logger.info(f"Aucun visage à insérer pour la photo {photo_id}.")
-            return
-
+        """Remplace les visages d'une photo par les embeddings SFace 128D."""
         self._ensure_connection()
         try:
             with self.conn.cursor() as cur:
+                cur.execute("DELETE FROM faces WHERE photo_id = %s;", (photo_id,))
                 for face in faces:
                     embedding_str = "[" + ",".join(f"{v:.6f}" for v in face["embedding"]) + "]"
+                    if len(face["embedding"]) != config.FACE_EMBEDDING_DIMENSIONS:
+                        raise ValueError(
+                            f"Embedding invalide: {len(face['embedding'])} dimensions, "
+                            f"attendu {config.FACE_EMBEDDING_DIMENSIONS}."
+                        )
                     bbox_json = json.dumps(face["bounding_box"])
                     score = face["score"]
 
@@ -91,10 +94,32 @@ class DatabaseService:
                         (photo_id, embedding_str, bbox_json, score, face.get("crop_key"))
                     )
             self.conn.commit()
-            logger.info(f"{len(faces)} visage(s) inséré(s) avec succès pour la photo {photo_id}.")
+            logger.info("%d visage(s) SFace 128D enregistré(s) pour la photo %s.",
+                        len(faces), photo_id)
         except Exception as e:
             self.conn.rollback()
             logger.error(f"Erreur lors de l'insertion des visages pour {photo_id}: {e}")
+            raise
+
+    def photos_requiring_face_reindex(self) -> list[dict]:
+        """Retourne les photos traitées avec une version différente du modèle facial."""
+        self._ensure_connection()
+        try:
+            with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    SELECT id, event_id, original_key
+                    FROM photos
+                    WHERE status IN ('PROCESSED', 'FAILED')
+                      AND face_model_version IS DISTINCT FROM %s
+                    ORDER BY created_at;
+                    """,
+                    (config.FACE_MODEL_VERSION,)
+                )
+                return [dict(row) for row in cur.fetchall()]
+        except Exception as e:
+            self.conn.rollback()
+            logger.error("Erreur lors de la recherche des photos à réindexer: %s", e)
             raise
 
     def mark_photo_failed(self, photo_id: str):

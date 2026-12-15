@@ -144,7 +144,7 @@ public class PhotoService {
 
     /**
      * Recherche faciale par selfie :
-     * 1. Appelle le serveur d'IA Worker sur /embed pour obtenir le vecteur ArcFace 512D du visage.
+     * 1. Appelle le serveur IA pour obtenir l'embedding SFace 128D du visage.
      * 2. Exécute une requête vectorielle de similarité cosinus avec pgvector dans PostgreSQL.
      * 3. Renvoie la liste ordonnée des photos correspondantes avec leurs URLs et scores de similarité.
      */
@@ -157,7 +157,7 @@ public class PhotoService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le fichier de selfie est requis.");
         }
 
-        double searchThreshold = (threshold != null && threshold > 0.0 && threshold <= 1.0) ? threshold : 0.50;
+        double searchThreshold = (threshold != null && threshold > 0.0 && threshold <= 1.0) ? threshold : 0.363;
 
         // 1. Extraction de l'embedding du visage via le Worker IA
         String vectorString = extractEmbeddingFromSelfie(selfieFile);
@@ -348,9 +348,9 @@ public class PhotoService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Aucun visage n'a été détecté sur votre selfie. Veuillez reprendre une photo bien éclairée de face.");
             }
 
-            // Récupère l'embedding du premier visage détecté
+            // Le worker trie les visages par aire décroissante : prendre le visage principal du selfie.
             JsonNode embeddingNode = faces.get(0).get("embedding");
-            if (embeddingNode == null || !embeddingNode.isArray()) {
+            if (embeddingNode == null || !embeddingNode.isArray() || embeddingNode.size() != 128) {
                 throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Format de signature faciale invalide renvoyé par l'IA");
             }
 

@@ -140,7 +140,7 @@ def run_test():
         print(f"      • Visage ID : {f[0]}")
         print(f"        Score de confiance : {f[2]}")
         print(f"        Boîte englobante : {f[1]}")
-        print(f"        Vecteur facial : {f[3]} dimensions (pgvector VECTOR(512))")
+        print(f"        Vecteur facial : {f[3]} dimensions (pgvector VECTOR(128))")
 
     cur.close()
     conn.close()

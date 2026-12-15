@@ -400,7 +400,7 @@
        FOOTER
        ============================================================ -->
   <footer class="footer">
-    <p>EventFace · Propulsé par l'IA de reconnaissance faciale InsightFace ArcFace</p>
+    <p>EventFace · Détection YuNet et reconnaissance SFace</p>
   </footer>
 
 
@@ -477,7 +477,7 @@
       <div class="threshold-control">
         <div class="threshold-header">
           <span>Sensibilité</span>
-          <span id="threshold-val">Normale (45%)</span>
+          <span id="threshold-val">Normale (36%)</span>
         </div>
         <input
           type="range"
@@ -485,8 +485,8 @@
           class="threshold-slider"
           min="0.30"
           max="0.75"
-          step="0.05"
-          value="0.45"
+          step="0.01"
+          value="0.36"
           oninput="document.getElementById('threshold-val').innerText = (this.value < 0.40 ? 'Très sensible' : this.value > 0.60 ? 'Strict' : 'Normale') + ' (' + Math.round(this.value * 100) + '%)'"
         />
       </div>
@@ -500,7 +500,7 @@
           </svg>
         </div>
         <h3>Analyse biométrique...</h3>
-        <p>Extraction ArcFace 512D &amp; recherche vectorielle pgvector</p>
+        <p>Détection YuNet, empreintes SFace 128D et recherche vectorielle pgvector</p>
       </div>
 
     </div>

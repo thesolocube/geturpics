@@ -105,7 +105,7 @@ class PhotoProcessingWorker:
             self.minio_service.upload_thumbnail(thumbnail_key, thumbnail_bytes)
 
             # 3. Détection et extraction des visages (Inférence IA)
-            logger.info("[3/4] Détection faciale et calcul des embeddings 512D...")
+            logger.info("[3/4] Détection YuNet et calcul des embeddings SFace 128D...")
             detected_faces = self.face_engine.extract_faces(raw_image_bytes)
             self.upload_face_crops(raw_image_bytes, event_id, photo_id, detected_faces)
 
@@ -156,6 +156,7 @@ class PhotoProcessingWorker:
         while self.is_running:
             try:
                 self.connect_rabbitmq()
+                self.enqueue_photos_requiring_reindex()
                 self.channel.basic_consume(
                     queue=config.RABBITMQ_QUEUE,
                     on_message_callback=self.process_photo_message
@@ -173,6 +174,28 @@ class PhotoProcessingWorker:
                     time.sleep(5)
                 else:
                     break
+
+    def enqueue_photos_requiring_reindex(self):
+        """Replanifie les photos persistées avec une version précédente du modèle."""
+        photos = self.db_service.photos_requiring_face_reindex()
+        for photo in photos:
+            payload = json.dumps({
+                "photoId": str(photo["id"]),
+                "eventId": str(photo["event_id"]),
+                "originalKey": photo["original_key"],
+            })
+            self.channel.basic_publish(
+                exchange=config.RABBITMQ_EXCHANGE,
+                routing_key=config.RABBITMQ_ROUTING_KEY,
+                body=payload,
+                properties=pika.BasicProperties(
+                    delivery_mode=2,
+                    content_type="application/json",
+                ),
+            )
+        if photos:
+            logger.info("Réindexation de %d photo(s) avec %s.",
+                        len(photos), config.FACE_MODEL_VERSION)
 
     def stop(self):
         """Arrête proprement le worker."""

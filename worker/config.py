@@ -31,6 +31,16 @@ THUMBNAIL_MAX_WIDTH = int(os.getenv("THUMBNAIL_MAX_WIDTH", "800"))
 THUMBNAIL_MAX_HEIGHT = int(os.getenv("THUMBNAIL_MAX_HEIGHT", "800"))
 THUMBNAIL_QUALITY = int(os.getenv("THUMBNAIL_QUALITY", "85"))
 
-# Face Recognition Model
-FACE_MODEL_NAME = os.getenv("FACE_MODEL_NAME", "buffalo_s")
+# Face Detection and Recognition Models
+FACE_DETECTION_MODEL_PATH = os.getenv(
+    "FACE_DETECTION_MODEL_PATH", "/app/models/face_detection_yunet_2023mar.onnx"
+)
+FACE_RECOGNITION_MODEL_PATH = os.getenv(
+    "FACE_RECOGNITION_MODEL_PATH", "/app/models/face_recognition_sface_2021dec.onnx"
+)
+FACE_MODEL_VERSION = os.getenv(
+    "FACE_MODEL_VERSION", "yunet-2023mar-sface-2021dec-opencv-zoo-48b10fa"
+)
+FACE_EMBEDDING_DIMENSIONS = 128
 FACE_DET_SCORE_THRESHOLD = float(os.getenv("FACE_DET_SCORE_THRESHOLD", "0.6"))
+FACE_NMS_THRESHOLD = float(os.getenv("FACE_NMS_THRESHOLD", "0.3"))
