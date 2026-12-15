@@ -1,9 +1,11 @@
 import json
+import io
 import logging
 import signal
 import sys
 import time
 import pika
+from PIL import Image, ImageOps
 import config
 from services.minio_service import MinioStorageService
 from services.image_processor import ImageProcessor
@@ -105,6 +107,7 @@ class PhotoProcessingWorker:
             # 3. Détection et extraction des visages (Inférence IA)
             logger.info("[3/4] Détection faciale et calcul des embeddings 512D...")
             detected_faces = self.face_engine.extract_faces(raw_image_bytes)
+            self.upload_face_crops(raw_image_bytes, event_id, photo_id, detected_faces)
 
             # 4. Enregistrement en base de données PostgreSQL / pgvector
             logger.info(f"[4/4] Sauvegarde des visages et mise à jour de la photo dans Postgres...")
@@ -121,6 +124,32 @@ class PhotoProcessingWorker:
                 self.db_service.mark_photo_failed(photo_id)
             # Acquitte le message pour éviter une boucle infinie de crash sur un message corrompu
             ch.basic_ack(delivery_tag=method.delivery_tag)
+
+    def upload_face_crops(self, image_bytes, event_id, photo_id, faces):
+        if not faces:
+            return
+
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image_width, image_height = image.size
+            for index, face in enumerate(faces):
+                box = face.get("bounding_box", {})
+                x, y = int(box.get("x", 0)), int(box.get("y", 0))
+                width, height = int(box.get("w", 0)), int(box.get("h", 0))
+                padding = int(max(width, height) * 0.15)
+                left, top = max(0, x - padding), max(0, y - padding)
+                right = min(image_width, x + width + padding)
+                bottom = min(image_height, y + height + padding)
+                if right <= left or bottom <= top:
+                    continue
+
+                crop = image.crop((left, top, right, bottom))
+                crop.thumbnail((256, 256))
+                output = io.BytesIO()
+                crop.save(output, format="JPEG", quality=90)
+                crop_key = f"events/{event_id}/face-crops/{photo_id}/{index}.jpg"
+                self.minio_service.upload_thumbnail(crop_key, output.getvalue())
+                face["crop_key"] = crop_key
 
     def start(self):
         """Lance la boucle d'écoute principale."""

@@ -3,7 +3,9 @@ package com.eventface.service;
 import com.eventface.dto.CreateEventRequest;
 import com.eventface.dto.EventResponse;
 import com.eventface.entity.Event;
+import com.eventface.entity.ClientAccessMode;
 import com.eventface.repository.EventRepository;
+import com.eventface.security.JwtService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -24,20 +26,23 @@ public class EventService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final EventRepository eventRepository;
+    private final JwtService jwtService;
 
     /**
      * Crée un nouvel événement avec génération automatique d'un code unique de 6 caractères.
      */
     @Transactional
-    public EventResponse createEvent(CreateEventRequest request) {
+    public EventResponse createEvent(UUID photographerId, CreateEventRequest request) {
         String uniqueAccessCode = generateUniqueAccessCode();
 
         Event event = Event.builder()
-                .photographerId(request.getPhotographerId())
+                .photographerId(photographerId)
                 .title(request.getTitle())
                 .description(request.getDescription())
                 .accessCode(uniqueAccessCode)
                 .eventDate(request.getEventDate())
+                .clientAccessMode(request.getClientAccessMode() == null
+                        ? ClientAccessMode.ALL_PHOTOS : request.getClientAccessMode())
                 .build();
 
         Event savedEvent = eventRepository.save(event);
@@ -50,8 +55,8 @@ public class EventService {
      * Récupère la liste de tous les événements créés (pour l'espace photographe).
      */
     @Transactional(readOnly = true)
-    public java.util.List<EventResponse> getAllEvents() {
-        return eventRepository.findAll().stream()
+    public java.util.List<EventResponse> getAllEvents(UUID photographerId) {
+        return eventRepository.findByPhotographerIdOrderByCreatedAtDesc(photographerId).stream()
                 .map(EventResponse::fromEntity)
                 .toList();
     }
@@ -60,8 +65,8 @@ public class EventService {
      * Recherche un événement par son identifiant UUID et renvoie le DTO.
      */
     @Transactional(readOnly = true)
-    public EventResponse getEventById(UUID eventId) {
-        return EventResponse.fromEntity(getEventEntityById(eventId));
+    public EventResponse getEventById(UUID eventId, UUID photographerId) {
+        return EventResponse.fromEntity(getOwnedEvent(eventId, photographerId));
     }
 
     /**
@@ -80,7 +85,9 @@ public class EventService {
                         "Aucun événement trouvé pour le code d'accès: " + normalizedCode
                 ));
 
-        return EventResponse.fromEntity(event);
+        EventResponse response = EventResponse.fromEntity(event);
+        response.setGuestToken(jwtService.issueGuestToken(event.getId()));
+        return response;
     }
 
     /**
@@ -93,6 +100,22 @@ public class EventService {
                         HttpStatus.NOT_FOUND,
                         "Événement introuvable pour l'identifiant: " + eventId
                 ));
+    }
+
+    @Transactional(readOnly = true)
+    public Event getOwnedEvent(UUID eventId, UUID photographerId) {
+        Event event = getEventEntityById(eventId);
+        if (!event.getPhotographerId().equals(photographerId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Événement introuvable.");
+        }
+        return event;
+    }
+
+    @Transactional
+    public EventResponse updateAccessMode(UUID eventId, UUID photographerId, ClientAccessMode mode) {
+        Event event = getOwnedEvent(eventId, photographerId);
+        event.setClientAccessMode(mode);
+        return EventResponse.fromEntity(eventRepository.save(event));
     }
 
     /**

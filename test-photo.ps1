@@ -26,9 +26,9 @@ Write-Host "📸 Envoi de votre photo vers le conteneur IA..." -ForegroundColor 
 Write-Host "   Fichier : $ResolvedPath" -ForegroundColor Gray
 Write-Host "============================================================" -ForegroundColor Cyan
 
-# Copier le script et la photo dans le conteneur worker
-docker cp "worker/test_custom_photo.py" "eventface-worker:/app/test_custom_photo.py"
-docker cp "$ResolvedPath" "eventface-worker:/app/$FileName"
+# Copier le script et la photo dans le service worker du projet Compose actif
+docker compose cp "worker/test_custom_photo.py" "worker:/app/test_custom_photo.py"
+docker compose cp "$ResolvedPath" "worker:/app/$FileName"
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host "❌ Echec de la copie vers le conteneur Docker. Verifiez que 'eventface-worker' est demarre." -ForegroundColor Red
@@ -36,7 +36,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # Executer le test avec la photo
-docker exec eventface-worker python /app/test_custom_photo.py "/app/$FileName"
+docker compose exec -T worker python /app/test_custom_photo.py "/app/$FileName"
 
 # Nettoyage de la photo temporaire dans le conteneur
-docker exec eventface-worker rm -f "/app/$FileName"
+docker compose exec -T worker rm -f "/app/$FileName"

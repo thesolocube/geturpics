@@ -1,14 +1,13 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: eventface-postgres
     restart: always
     environment:
       POSTGRES_DB: eventface_db
       POSTGRES_USER: eventface_user
       POSTGRES_PASSWORD: eventface_password
     ports:
-      - "5433:5432"
+      - "${EVENTFACE_POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
@@ -17,7 +16,6 @@ services:
 
   minio:
     image: pgsty/minio:latest
-    container_name: eventface-minio
     restart: always
     command: server /data --console-address ":9001"
     environment:
@@ -25,8 +23,8 @@ services:
       MINIO_ROOT_PASSWORD: minioadminpassword
       MINIO_SERVER_URL: http://localhost:9000
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${EVENTFACE_MINIO_PORT:-9000}:9000"
+      - "${EVENTFACE_MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio_data:/data
     networks:
@@ -34,7 +32,6 @@ services:
 
   minio-init:
     image: pgsty/mc:latest
-    container_name: eventface-minio-init
     depends_on:
       - minio
     entrypoint: >
@@ -50,14 +47,13 @@ services:
 
   rabbitmq:
     image: rabbitmq:3-management
-    container_name: eventface-rabbitmq
     restart: always
     environment:
       RABBITMQ_DEFAULT_USER: rabbitmq
       RABBITMQ_DEFAULT_PASS: rabbitmqpassword
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "${EVENTFACE_RABBITMQ_PORT:-5672}:5672"
+      - "${EVENTFACE_RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     networks:
@@ -67,10 +63,9 @@ services:
     build:
       context: ./worker
       dockerfile: Dockerfile
-    container_name: eventface-worker
     restart: always
     ports:
-      - "5001:5001"
+      - "${EVENTFACE_WORKER_PORT:-5001}:5001"
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
@@ -100,10 +95,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: eventface-backend
     restart: always
     ports:
-      - "8081:8081"
+      - "${EVENTFACE_BACKEND_PORT:-8081}:8081"
     environment:
       SERVER_PORT: 8081
       DB_HOST: postgres
@@ -116,7 +110,7 @@ services:
       RABBITMQ_USER: rabbitmq
       RABBITMQ_PASS: rabbitmqpassword
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_PUBLIC_ENDPOINT: http://localhost:9000
+      MINIO_PUBLIC_ENDPOINT: http://localhost:${EVENTFACE_MINIO_PORT:-9000}
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadminpassword
       MINIO_BUCKET: photos
@@ -133,10 +127,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: eventface-frontend
     restart: always
     ports:
-      - "3000:80"
+      - "${EVENTFACE_FRONTEND_PORT:-3000}:80"
     depends_on:
       - backend
     networks:

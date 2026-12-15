@@ -6,8 +6,6 @@
 // API relative (proxy Nginx sur port 3000 ou Spring Boot sur port 8081)
 const API_BASE = "/api/v1";
 
-const PHOTOGRAPHER_ID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
-
 // État global réactif
 const state = {
   currentTab: 'guest',
@@ -17,11 +15,26 @@ const state = {
   activeGalleryList: [],
   selectedPhotoIds: new Set(),
   searchResults: null,
+  searchId: null,
+  guestToken: null,
+  photographer: null,
+  authMode: 'login',
+  faceClusters: [],
+  activeFacePhotoIds: null,
   isSearching: false,
   lightboxIndex: 0,
   webcamStream: null,
   photoPollTimer: null
 };
+
+function apiFetch(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  const token = (state.currentTab === 'guest' && state.guestToken)
+    ? state.guestToken
+    : localStorage.getItem('eventface-auth-token');
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return fetch(`${API_BASE}${path}`, { ...options, headers });
+}
 
 /* ==========================================================================
    1. SYSTÈME DE NOTIFICATIONS TOAST (UI Moderne sans alert())
@@ -68,6 +81,7 @@ function showToast(message, type = 'info', duration = 4500) {
 document.addEventListener('DOMContentLoaded', () => {
   initTabs();
   checkApiHealth();
+  setupPhotographerAuth();
   setupPhotographerForms();
   setupGuestSearch();
   setupDropzone();
@@ -79,8 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
     dateInput.value = new Date().toISOString().split('T')[0];
   }
 
-  // Chargement des événements
-  loadEvents();
+  restorePhotographerSession();
 });
 
 /* ==========================================================================
@@ -101,7 +114,8 @@ function initTabs() {
       if (target === 'photographer') {
         guestView.style.display = 'none';
         photographerView.style.display = 'block';
-        loadEvents();
+        updatePhotographerView();
+        if (localStorage.getItem('eventface-auth-token')) loadEvents();
       } else {
         photographerView.style.display = 'none';
         guestView.style.display = 'block';
@@ -110,13 +124,100 @@ function initTabs() {
   });
 }
 
+function switchPortal(target) {
+  const tab = document.querySelector(`.nav-tab[data-tab="${target}"]`);
+  if (tab) tab.click();
+}
+
+function setupPhotographerAuth() {
+  const form = document.getElementById('photographer-auth-form');
+  const toggle = document.getElementById('photographer-auth-toggle');
+  if (!form || !toggle) return;
+
+  toggle.addEventListener('click', () => {
+    state.authMode = state.authMode === 'login' ? 'register' : 'login';
+    document.getElementById('photographer-auth-description').innerText = state.authMode === 'register'
+      ? 'Créez un compte photographe pour gérer vos événements.'
+      : 'Connectez-vous pour accéder à vos événements.';
+    document.getElementById('photographer-auth-submit').innerText = state.authMode === 'register'
+      ? 'Créer mon compte'
+      : 'Se connecter';
+    toggle.innerText = state.authMode === 'register' ? 'J’ai déjà un compte' : 'Créer un compte';
+    document.getElementById('photographer-password').setAttribute('autocomplete',
+      state.authMode === 'register' ? 'new-password' : 'current-password');
+  });
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const submit = document.getElementById('photographer-auth-submit');
+    setButtonLoading(submit, true, 'Connexion...');
+    try {
+      const response = await fetch(`${API_BASE}/auth/${state.authMode === 'register' ? 'register' : 'login'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('photographer-email').value.trim(),
+          password: document.getElementById('photographer-password').value
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || `Erreur (${response.status})`);
+      localStorage.setItem('eventface-auth-token', data.token);
+      state.photographer = data.photographer;
+      updatePhotographerView();
+      await loadEvents();
+      showToast(state.authMode === 'register' ? 'Compte photographe créé.' : 'Connexion réussie.', 'success');
+    } catch (error) {
+      showToast(`Authentification impossible : ${error.message}`, 'error');
+    } finally {
+      setButtonLoading(submit, false, state.authMode === 'register' ? 'Créer mon compte' : 'Se connecter');
+    }
+  });
+}
+
+async function restorePhotographerSession() {
+  if (!localStorage.getItem('eventface-auth-token')) {
+    updatePhotographerView();
+    return;
+  }
+  try {
+    const response = await apiFetch('/auth/me');
+    if (!response.ok) throw new Error('Session expirée');
+    state.photographer = await response.json();
+    updatePhotographerView();
+    await loadEvents();
+  } catch {
+    localStorage.removeItem('eventface-auth-token');
+    state.photographer = null;
+    updatePhotographerView();
+  }
+}
+
+function updatePhotographerView() {
+  const authenticated = !!localStorage.getItem('eventface-auth-token');
+  document.getElementById('photographer-auth-screen').style.display = authenticated ? 'none' : 'block';
+  document.getElementById('photographer-dashboard').style.display = authenticated ? 'block' : 'none';
+  document.getElementById('photographer-account-email').innerText = state.photographer?.email || '';
+}
+
+function logoutPhotographer() {
+  localStorage.removeItem('eventface-auth-token');
+  state.photographer = null;
+  state.events = [];
+  state.selectedEvent = null;
+  state.photos = [];
+  document.getElementById('manage-event-section').style.display = 'none';
+  updatePhotographerView();
+  showToast('Vous êtes déconnecté.', 'info');
+}
+
 async function checkApiHealth() {
   const statusEl = document.getElementById('api-status');
   if (!statusEl) return;
 
   try {
-    const res = await fetch(`${API_BASE}/events`, { method: 'GET' });
-    if (res.ok) {
+    const res = await fetch(`${API_BASE}/events/access?code=health-check`, { method: 'GET' });
+    if (res.ok || res.status === 404) {
       statusEl.innerHTML = `<span class="status-dot"></span> <span>Backend & IA Connectés</span>`;
       statusEl.className = 'status-badge status-online';
     } else {
@@ -141,6 +242,7 @@ function setupPhotographerForms() {
     const titleInput = document.getElementById('event-title');
     const dateInput = document.getElementById('event-date');
     const descInput = document.getElementById('event-description');
+    const accessModeInput = document.getElementById('event-client-access-mode');
     const submitBtn = form.querySelector('button[type="submit"]');
 
     const title = titleInput.value.trim();
@@ -155,14 +257,14 @@ function setupPhotographerForms() {
     setButtonLoading(submitBtn, true, "Création en cours...");
 
     try {
-      const res = await fetch(`${API_BASE}/events`, {
+      const res = await apiFetch('/events', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          photographerId: PHOTOGRAPHER_ID,
           title,
           eventDate,
-          description
+          description,
+          clientAccessMode: accessModeInput.value
         })
       });
 
@@ -186,12 +288,19 @@ function setupPhotographerForms() {
 }
 
 async function loadEvents() {
+  if (!localStorage.getItem('eventface-auth-token')) {
+    updatePhotographerView();
+    return;
+  }
   try {
-    const res = await fetch(`${API_BASE}/events`);
-    if (!res.ok) return;
+    const res = await apiFetch('/events');
+    if (res.status === 401) {
+      logoutPhotographer();
+      return;
+    }
+    if (!res.ok) throw new Error(`Erreur serveur (${res.status})`);
     state.events = await res.json();
     renderPhotographerEvents();
-    renderGuestRecentEvents();
   } catch (err) {
     console.error("Erreur chargement événements:", err);
   }
@@ -249,9 +358,33 @@ async function selectPhotographerEvent(eventId) {
 
   document.getElementById('manage-event-title').innerText = evt.title;
   document.getElementById('manage-event-code').innerText = evt.accessCode;
+  document.getElementById('manage-event-client-access-mode').value = evt.clientAccessMode || 'ALL_PHOTOS';
+  state.activeFacePhotoIds = null;
+  document.getElementById('clear-face-filter').style.display = 'none';
+  document.getElementById('face-clusters-grid').innerHTML = '';
 
   section.scrollIntoView({ behavior: 'smooth', block: 'start' });
   await loadPhotographerPhotos(eventId);
+}
+
+async function updateSelectedEventAccessMode(clientAccessMode) {
+  if (!state.selectedEvent) return;
+  try {
+    const response = await apiFetch(`/events/${state.selectedEvent.id}/access-mode`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clientAccessMode })
+    });
+    if (!response.ok) throw new Error(`Erreur serveur (${response.status})`);
+    state.selectedEvent = await response.json();
+    state.events = state.events.map(event => event.id === state.selectedEvent.id ? state.selectedEvent : event);
+    renderPhotographerEvents();
+    showToast('Mode d’accès client mis à jour.', 'success');
+  } catch (error) {
+    showToast(`Impossible de modifier l’accès : ${error.message}`, 'error');
+    document.getElementById('manage-event-client-access-mode').value =
+      state.selectedEvent.clientAccessMode || 'ALL_PHOTOS';
+  }
 }
 
 async function loadPhotographerPhotos(eventId) {
@@ -264,7 +397,7 @@ async function loadPhotographerPhotos(eventId) {
   const countEl = document.getElementById('photographer-photo-count');
 
   try {
-    const res = await fetch(`${API_BASE}/photos/events/${eventId}`);
+    const res = await apiFetch(`/photos/events/${eventId}`);
     if (!res.ok) throw new Error("Erreur de récupération des photos");
     const photos = await res.json();
     state.photos = photos;
@@ -280,7 +413,9 @@ async function loadPhotographerPhotos(eventId) {
       }
     }
 
-    renderPhotographerPhotos(photos);
+    renderPhotographerPhotos(state.activeFacePhotoIds
+      ? photos.filter(photo => state.activeFacePhotoIds.has(photo.id))
+      : photos);
 
     // Si des photos sont encore en cours de traitement par l'IA, rafraîchir automatiquement dans 2.5 secondes
     if (pendingCount > 0 && state.selectedEvent && state.selectedEvent.id === eventId) {
@@ -314,7 +449,7 @@ function renderPhotographerPhotos(photos) {
 
     return `
       <div class="photo-item ${isPending ? 'photo-pending' : ''}" onclick="openLightboxDirect('${p.id}')">
-        <img class="photo-img" src="${API_BASE}/photos/${p.id}/thumbnail" loading="lazy" alt="Photo"
+        <img class="photo-img" src="${escapeHtml(p.thumbnailUrl || '')}" loading="lazy" alt="Photo"
              onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\\'http://www.w3.org/2000/svg\\' width=\\'100\\' height=\\'100\\'><rect width=\\'100\\' height=\\'100\\' fill=\\'%231e293b\\'/><text x=\\'50%\\' y=\\'50%\\' dominant-baseline=\\'middle\\' text-anchor=\\'middle\\' fill=\\'%2394a3b8\\' font-size=\\'12\\'>Non dispo</text></svg>'"/>
         <div class="photo-overlay">
           <div>
@@ -324,7 +459,7 @@ function renderPhotographerPhotos(photos) {
           </div>
           <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
             ${statusBadge}
-            <a href="${API_BASE}/photos/${p.id}/download" class="btn btn-secondary btn-sm btn-icon" 
+            <a href="${escapeHtml(p.originalUrl || '#')}" class="btn btn-secondary btn-sm btn-icon"
                onclick="event.stopPropagation();" title="Télécharger HD" download>
               ⬇
             </a>
@@ -333,6 +468,63 @@ function renderPhotographerPhotos(photos) {
       </div>
     `;
   }).join('');
+}
+
+async function loadFaceClusters() {
+  if (!state.selectedEvent) return;
+  const grid = document.getElementById('face-clusters-grid');
+  grid.innerHTML = '<p>Regroupement des visages…</p>';
+  try {
+    const response = await apiFetch(`/events/${state.selectedEvent.id}/faces/clusters`);
+    if (!response.ok) throw new Error(`Erreur serveur (${response.status})`);
+    state.faceClusters = await response.json();
+    if (!state.faceClusters.length) {
+      grid.innerHTML = '<p>Aucun visage détecté pour le moment.</p>';
+      return;
+    }
+    grid.innerHTML = state.faceClusters.map(cluster => `
+      <article class="event-card" style="cursor:pointer;" onclick="filterPhotographerByFace('${cluster.id}')">
+        <img src="${escapeHtml(cluster.representativeThumbnailUrl || '')}" alt="Visage représentatif"
+             style="width:100%;height:130px;object-fit:cover;border-radius:.75rem;"
+             onerror="this.style.display='none'"/>
+        <h3>${escapeHtml(cluster.name || 'Personne détectée')}</h3>
+        <p>${cluster.photoCount} photo(s)</p>
+        <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation();downloadFaceCluster('${cluster.id}')">Télécharger ce groupe</button>
+      </article>
+    `).join('');
+  } catch (error) {
+    grid.innerHTML = `<p style="color:var(--danger);">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function filterPhotographerByFace(clusterId) {
+  const cluster = state.faceClusters.find(item => item.id === clusterId);
+  if (!cluster) return;
+  state.activeFacePhotoIds = new Set(cluster.photoIds);
+  renderPhotographerPhotos(state.photos.filter(photo => state.activeFacePhotoIds.has(photo.id)));
+  document.getElementById('clear-face-filter').style.display = 'inline-flex';
+}
+
+function clearFaceFilter() {
+  state.activeFacePhotoIds = null;
+  renderPhotographerPhotos(state.photos);
+  document.getElementById('clear-face-filter').style.display = 'none';
+}
+
+async function downloadFaceCluster(clusterId) {
+  const cluster = state.faceClusters.find(item => item.id === clusterId);
+  if (!cluster || !state.selectedEvent) return;
+  try {
+    const response = await apiFetch(`/photos/events/${state.selectedEvent.id}/download-zip`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ photoIds: cluster.photoIds })
+    });
+    if (!response.ok) throw new Error(`Erreur serveur (${response.status})`);
+    triggerBlobDownload(await response.blob(), `personne_${cluster.id}.zip`);
+  } catch (error) {
+    showToast(`Téléchargement impossible : ${error.message}`, 'error');
+  }
 }
 
 /* ==========================================================================
@@ -401,7 +593,7 @@ async function handleFilesUpload(fileList) {
 
     try {
       // 1. Demande d'URL pré-signée PUT
-      const urlRes = await fetch(`${API_BASE}/photos/upload-url`, {
+      const urlRes = await apiFetch('/photos/upload-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -430,11 +622,12 @@ async function handleFilesUpload(fileList) {
       if (!putRes.ok) throw new Error(`Échec envoi vers MinIO (${putRes.status})`);
 
       // 3. Confirmation backend (déclenche RabbitMQ -> IA Worker)
-      await fetch(`${API_BASE}/photos/confirm`, {
+      const confirmRes = await apiFetch('/photos/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ photoId: photoId })
       });
+      if (!confirmRes.ok) throw new Error(`Erreur confirmation (${confirmRes.status})`);
 
       completed++;
     } catch (err) {
@@ -512,6 +705,13 @@ async function openGuestEvent(accessCode) {
     const eventData = await res.json();
     state.selectedEvent = eventData;
     state.searchResults = null;
+    state.searchId = null;
+    state.guestToken = eventData.guestToken;
+    state.photos = [];
+    state.activeGalleryList = [];
+    state.selectedPhotoIds.clear();
+    updateSelectionBar();
+    document.getElementById('search-filter-banner').style.display = 'none';
 
     // Basculer sur l'onglet invité
     const guestTab = document.querySelector('.nav-tab[data-tab="guest"]');
@@ -526,7 +726,16 @@ async function openGuestEvent(accessCode) {
     document.getElementById('guest-event-date').innerText = formatDate(eventData.eventDate);
     document.getElementById('guest-event-code').innerText = eventData.accessCode;
 
-    await loadGuestGallery(eventData.id);
+    const selfOnly = eventData.clientAccessMode === 'SELF_ONLY';
+    document.getElementById('guest-download-all').style.display = selfOnly ? 'none' : '';
+    document.getElementById('guest-selfie-required').style.display = selfOnly ? 'block' : 'none';
+    if (selfOnly) {
+      document.getElementById('guest-photos-grid').innerHTML = '';
+      document.getElementById('guest-photo-counter').innerText = 'Selfie obligatoire';
+      window.setTimeout(openSelfieModal, 100);
+    } else {
+      await loadGuestGallery(eventData.id);
+    }
     showToast(`Bienvenue dans "${eventData.title}" !`, "info");
   } catch (err) {
     showToast("Erreur de connexion : " + err.message, "error");
@@ -544,7 +753,7 @@ async function loadGuestGallery(eventId) {
   }
 
   try {
-    const res = await fetch(`${API_BASE}/photos/events/${eventId}`);
+    const res = await apiFetch(`/photos/events/${eventId}`);
     if (!res.ok) throw new Error("Impossible de charger la galerie");
     const allPhotos = await res.json();
     
@@ -573,9 +782,9 @@ function renderGuestGallery(photos, isSearchResult = false) {
           <div class="empty-icon">🔍</div>
           <h3>Aucune photo trouvée avec ce visage</h3>
           <p>Essayez avec un autre selfie sous un meilleur angle ou réduisez la sensibilité avec le curseur.</p>
-          <button class="btn btn-secondary" style="margin-top:1rem;" onclick="resetGuestSearch()">
-            Voir tout l'album
-          </button>
+          ${state.selectedEvent?.clientAccessMode !== 'SELF_ONLY'
+            ? '<button class="btn btn-secondary" style="margin-top:1rem;" onclick="resetGuestSearch()">Voir tout l’album</button>'
+            : '<button class="btn btn-secondary" style="margin-top:1rem;" onclick="openSelfieModal()">Réessayer avec un autre selfie</button>'}
         </div>
       `;
     } else {
@@ -599,14 +808,14 @@ function renderGuestGallery(photos, isSearchResult = false) {
 
     return `
       <div class="photo-item" onclick="openLightboxIndex(${idx})">
-        <img class="photo-img" src="${API_BASE}/photos/${photoId}/thumbnail" loading="lazy" alt="Photo"
+        <img class="photo-img" src="${escapeHtml(p.thumbnailUrl || '')}" loading="lazy" alt="Photo"
              onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\\'http://www.w3.org/2000/svg\\' width=\\'100\\' height=\\'100\\'><rect width=\\'100\\' height=\\'100\\' fill=\\'%231e293b\\'/><text x=\\'50%\\' y=\\'50%\\' dominant-baseline=\\'middle\\' text-anchor=\\'middle\\' fill=\\'%2394a3b8\\' font-size=\\'12\\'>Non dispo</text></svg>'"/>
         ${matchBadge}
         <div class="photo-overlay">
           <input type="checkbox" class="photo-checkbox" ${isSelected ? 'checked' : ''} 
                  onclick="togglePhotoSelection('${photoId}', event)" title="Sélectionner"/>
           <div style="display:flex; justify-content:flex-end;">
-            <a href="${API_BASE}/photos/${photoId}/download" class="btn btn-secondary btn-sm btn-icon" 
+            <a href="${escapeHtml(p.originalUrl || '#')}" class="btn btn-secondary btn-sm btn-icon"
                onclick="event.stopPropagation();" title="Télécharger HD" download>
               ⬇
             </a>
@@ -623,12 +832,19 @@ function exitGuestEvent() {
   state.selectedEvent = null;
   state.photos = [];
   state.searchResults = null;
+  state.searchId = null;
+  state.guestToken = null;
   state.selectedPhotoIds.clear();
   updateSelectionBar();
 }
 
 function resetGuestSearch() {
+  if (state.selectedEvent?.clientAccessMode === 'SELF_ONLY') {
+    showToast('La recherche par selfie est obligatoire pour cet événement.', 'info');
+    return;
+  }
   state.searchResults = null;
+  state.searchId = null;
   state.activeGalleryList = state.photos;
   const banner = document.getElementById('search-filter-banner');
   if (banner) banner.style.display = 'none';
@@ -777,7 +993,7 @@ async function executeSelfieSearch(fileOrBlob) {
     formData.append('selfie', optimizedBlob, 'selfie.jpg');
     formData.append('threshold', threshold);
 
-    const res = await fetch(`${API_BASE}/photos/events/${state.selectedEvent.id}/search-by-selfie`, {
+    const res = await apiFetch(`/photos/events/${state.selectedEvent.id}/search-by-selfie`, {
       method: 'POST',
       body: formData
     });
@@ -793,6 +1009,7 @@ async function executeSelfieSearch(fileOrBlob) {
     }
 
     const matches = await res.json();
+    state.searchId = res.headers.get('X-Guest-Search-Id');
     state.searchResults = matches;
     state.activeGalleryList = matches;
 
@@ -865,11 +1082,12 @@ async function downloadSelectedZip() {
   setButtonLoading(btn, true, "Préparation du ZIP...");
 
   try {
-    const res = await fetch(`${API_BASE}/photos/events/${state.selectedEvent.id}/download-zip`, {
+    const res = await apiFetch(`/photos/events/${state.selectedEvent.id}/download-zip`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        photoIds: Array.from(state.selectedPhotoIds)
+        photoIds: Array.from(state.selectedPhotoIds),
+        searchId: state.searchId
       })
     });
 
@@ -887,8 +1105,17 @@ async function downloadSelectedZip() {
 
 function downloadAllZip() {
   if (!state.selectedEvent) return;
+  if (state.selectedEvent.clientAccessMode === 'SELF_ONLY') {
+    showToast('La recherche par selfie est obligatoire pour cet événement.', 'info');
+    return;
+  }
   showToast("Préparation de l'archive complète...", "info");
-  window.location.href = `${API_BASE}/photos/events/${state.selectedEvent.id}/download-zip`;
+  apiFetch(`/photos/events/${state.selectedEvent.id}/download-zip`)
+    .then(async response => {
+      if (!response.ok) throw new Error(`Erreur serveur (${response.status})`);
+      triggerBlobDownload(await response.blob(), `album_${state.selectedEvent.accessCode}.zip`);
+    })
+    .catch(error => showToast(`Téléchargement impossible : ${error.message}`, 'error'));
 }
 
 function triggerBlobDownload(blob, filename) {
@@ -915,18 +1142,19 @@ function openLightboxIndex(index) {
   const img = document.getElementById('lightbox-image');
   const downloadBtn = document.getElementById('lightbox-download-btn');
 
-  if (img) img.src = `${API_BASE}/photos/${photoId}/view`;
-  if (downloadBtn) downloadBtn.href = `${API_BASE}/photos/${photoId}/download`;
+  if (img) img.src = photo.originalUrl || `${API_BASE}/photos/${photoId}/view`;
+  if (downloadBtn) downloadBtn.href = photo.originalUrl || `${API_BASE}/photos/${photoId}/download`;
   if (modal) modal.style.display = 'flex';
 }
 
 function openLightboxDirect(photoId) {
+  const photo = state.photos.find(item => item.id === photoId);
   const modal = document.getElementById('lightbox-modal');
   const img = document.getElementById('lightbox-image');
   const downloadBtn = document.getElementById('lightbox-download-btn');
 
-  if (img) img.src = `${API_BASE}/photos/${photoId}/view`;
-  if (downloadBtn) downloadBtn.href = `${API_BASE}/photos/${photoId}/download`;
+  if (img) img.src = photo?.originalUrl || `${API_BASE}/photos/${photoId}/view`;
+  if (downloadBtn) downloadBtn.href = photo?.originalUrl || `${API_BASE}/photos/${photoId}/download`;
   if (modal) modal.style.display = 'flex';
 }
 

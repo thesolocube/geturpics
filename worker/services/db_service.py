@@ -85,10 +85,10 @@ class DatabaseService:
 
                     cur.execute(
                         """
-                        INSERT INTO faces (photo_id, embedding, bounding_box, detection_score)
-                        VALUES (%s, %s::vector, %s::jsonb, %s);
+                        INSERT INTO faces (photo_id, embedding, bounding_box, detection_score, crop_key)
+                        VALUES (%s, %s::vector, %s::jsonb, %s, %s);
                         """,
-                        (photo_id, embedding_str, bbox_json, score)
+                        (photo_id, embedding_str, bbox_json, score, face.get("crop_key"))
                     )
             self.conn.commit()
             logger.info(f"{len(faces)} visage(s) inséré(s) avec succès pour la photo {photo_id}.")

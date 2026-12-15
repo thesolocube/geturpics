@@ -61,6 +61,11 @@ Plateforme événementielle de gestion et de distribution intelligente de photos
 
 ### 1. Prérequis
 - [Docker Desktop](https://www.docker.com/) installé et démarré.
+- Si les ports par défaut sont déjà utilisés, vous pouvez les remplacer via
+  `EVENTFACE_POSTGRES_PORT`, `EVENTFACE_MINIO_PORT`,
+  `EVENTFACE_MINIO_CONSOLE_PORT`, `EVENTFACE_RABBITMQ_PORT`,
+  `EVENTFACE_RABBITMQ_MANAGEMENT_PORT`, `EVENTFACE_WORKER_PORT`,
+  `EVENTFACE_BACKEND_PORT` et `EVENTFACE_FRONTEND_PORT`.
 
 ### 2. Lancer l'ensemble de la plateforme
 À la racine du projet :
@@ -72,7 +77,7 @@ docker compose up -d --build
 | Service | URL | Identifiants |
 | :--- | :--- | :--- |
 | **Interface Web (Frontend)** | **http://localhost:3000** ou **http://localhost:8081** | Accès libre |
-| **Backend API (Swagger/REST)** | **http://localhost:8081/api/v1/events** | - |
+| **Backend API REST** | **http://localhost:8081/api/v1** | Authentification photographe requise |
 | **RabbitMQ Management** | **http://localhost:15672** | `rabbitmq` / `rabbitmqpassword` |
 | **MinIO Console S3** | **http://localhost:9001** | `minioadmin` / `minioadminpassword` |
 | **PostgreSQL pgvector** | `localhost:5433` | `eventface_user` / `eventface_password` (db: `eventface_db`) |

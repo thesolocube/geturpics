@@ -3,6 +3,8 @@ package com.eventface.controller;
 import com.eventface.dto.*;
 import com.eventface.entity.Photo;
 import com.eventface.service.PhotoService;
+import com.eventface.security.AuthPrincipal;
+import com.eventface.dto.PhotoSearchResponse;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,8 +35,10 @@ public class PhotoController {
      * POST /api/v1/photos/upload-url
      */
     @PostMapping("/upload-url")
-    public ResponseEntity<UploadUrlResponse> requestUploadUrl(@Valid @RequestBody UploadUrlRequest request) {
-        UploadUrlResponse response = photoService.requestUploadUrl(request);
+    public ResponseEntity<UploadUrlResponse> requestUploadUrl(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @Valid @RequestBody UploadUrlRequest request) {
+        UploadUrlResponse response = photoService.requestUploadUrl(request, principal);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -42,8 +47,10 @@ public class PhotoController {
      * POST /api/v1/photos/confirm
      */
     @PostMapping("/confirm")
-    public ResponseEntity<Photo> confirmUpload(@Valid @RequestBody ConfirmUploadRequest request) {
-        Photo confirmedPhoto = photoService.confirmUpload(request);
+    public ResponseEntity<Photo> confirmUpload(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @Valid @RequestBody ConfirmUploadRequest request) {
+        Photo confirmedPhoto = photoService.confirmUpload(request, principal);
         return ResponseEntity.ok(confirmedPhoto);
     }
 
@@ -52,8 +59,10 @@ public class PhotoController {
      * GET /api/v1/photos/events/{eventId}
      */
     @GetMapping("/events/{eventId}")
-    public ResponseEntity<List<PhotoDetailDto>> getPhotosByEvent(@PathVariable("eventId") UUID eventId) {
-        List<PhotoDetailDto> photos = photoService.getPhotosByEvent(eventId);
+    public ResponseEntity<List<PhotoDetailDto>> getPhotosByEvent(
+            @PathVariable("eventId") UUID eventId,
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        List<PhotoDetailDto> photos = photoService.getPhotosByEvent(eventId, principal);
         return ResponseEntity.ok(photos);
     }
 
@@ -63,12 +72,13 @@ public class PhotoController {
      */
     @PostMapping(value = "/events/{eventId}/search-by-selfie", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<List<PhotoSearchResultDto>> searchBySelfie(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable("eventId") UUID eventId,
             @RequestParam("selfie") MultipartFile selfie,
             @RequestParam(value = "threshold", required = false, defaultValue = "0.45") Double threshold
     ) {
-        List<PhotoSearchResultDto> results = photoService.searchPhotosBySelfie(eventId, selfie, threshold);
-        return ResponseEntity.ok(results);
+        PhotoSearchResponse search = photoService.searchPhotosBySelfie(eventId, selfie, threshold, principal);
+        return ResponseEntity.ok().header("X-Guest-Search-Id", search.searchId().toString()).body(search.results());
     }
 
     /**
@@ -77,6 +87,7 @@ public class PhotoController {
      */
     @PostMapping("/events/{eventId}/download-zip")
     public void downloadSelectedZip(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable("eventId") UUID eventId,
             @RequestBody(required = false) DownloadZipRequest request,
             HttpServletResponse response
@@ -85,7 +96,8 @@ public class PhotoController {
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"event_photos.zip\"");
 
         List<UUID> ids = (request != null) ? request.getPhotoIds() : null;
-        photoService.streamZipArchive(eventId, ids, response.getOutputStream());
+        UUID searchId = request == null ? null : request.getSearchId();
+        photoService.streamZipArchive(eventId, ids, searchId, response.getOutputStream(), principal);
     }
 
     /**
@@ -94,12 +106,13 @@ public class PhotoController {
      */
     @GetMapping("/events/{eventId}/download-zip")
     public void downloadAllZip(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable("eventId") UUID eventId,
             HttpServletResponse response
     ) throws IOException {
         response.setContentType("application/zip");
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"event_all_photos.zip\"");
-        photoService.streamZipArchive(eventId, null, response.getOutputStream());
+        photoService.streamZipArchive(eventId, null, null, response.getOutputStream(), principal);
     }
 
     /**
@@ -107,9 +120,11 @@ public class PhotoController {
      * GET /api/v1/photos/{photoId}/download
      */
     @GetMapping("/{photoId}/download")
-    public ResponseEntity<InputStreamResource> downloadSinglePhoto(@PathVariable("photoId") UUID photoId) {
-        Photo photo = photoService.getPhotoEntityById(photoId);
-        InputStream inputStream = photoService.getPhotoInputStream(photoId);
+    public ResponseEntity<InputStreamResource> downloadSinglePhoto(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable("photoId") UUID photoId) {
+        Photo photo = photoService.getPhotoEntityById(photoId, principal);
+        InputStream inputStream = photoService.getPhotoInputStream(photoId, principal);
 
         String filename = photoId + ".jpg";
         return ResponseEntity.ok()
@@ -123,8 +138,10 @@ public class PhotoController {
      * GET /api/v1/photos/{photoId}/thumbnail
      */
     @GetMapping("/{photoId}/thumbnail")
-    public ResponseEntity<InputStreamResource> getThumbnail(@PathVariable("photoId") UUID photoId) {
-        InputStream inputStream = photoService.getThumbnailInputStream(photoId);
+    public ResponseEntity<InputStreamResource> getThumbnail(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable("photoId") UUID photoId) {
+        InputStream inputStream = photoService.getThumbnailInputStream(photoId, principal);
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_JPEG)
                 .body(new InputStreamResource(inputStream));
@@ -135,8 +152,10 @@ public class PhotoController {
      * GET /api/v1/photos/{photoId}/view
      */
     @GetMapping("/{photoId}/view")
-    public ResponseEntity<InputStreamResource> viewPhoto(@PathVariable("photoId") UUID photoId) {
-        InputStream inputStream = photoService.getPhotoInputStream(photoId);
+    public ResponseEntity<InputStreamResource> viewPhoto(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable("photoId") UUID photoId) {
+        InputStream inputStream = photoService.getPhotoInputStream(photoId, principal);
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_JPEG)
                 .body(new InputStreamResource(inputStream));

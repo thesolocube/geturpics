@@ -3,8 +3,10 @@ package com.eventface.service;
 import com.eventface.config.RabbitMQConfig;
 import com.eventface.dto.*;
 import com.eventface.entity.Photo;
+import com.eventface.entity.ClientAccessMode;
 import com.eventface.repository.PhotoRepository;
 import com.eventface.repository.PhotoSearchProjection;
+import com.eventface.security.AuthPrincipal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +35,7 @@ public class PhotoService {
 
     private final PhotoRepository photoRepository;
     private final EventService eventService;
+    private final GuestSearchGrantService guestSearchGrantService;
     private final MinioService minioService;
     private final RabbitTemplate rabbitTemplate;
     private final ObjectMapper objectMapper;
@@ -49,9 +52,8 @@ public class PhotoService {
      * Négocie une URL pré-signée PUT directe vers MinIO pour le téléversement de la photo originale.
      */
     @Transactional
-    public UploadUrlResponse requestUploadUrl(UploadUrlRequest request) {
-        // Valide l'existence de l'événement
-        eventService.getEventEntityById(request.getEventId());
+    public UploadUrlResponse requestUploadUrl(UploadUrlRequest request, AuthPrincipal principal) {
+        eventService.getOwnedEvent(request.getEventId(), principal.id());
 
         UUID photoId = UUID.randomUUID();
         String sanitizedFilename = sanitizeFilename(request.getFilename());
@@ -87,12 +89,13 @@ public class PhotoService {
      * Confirme l'upload auprès du backend, bascule le statut en PENDING et émet un message asynchrone RabbitMQ.
      */
     @Transactional
-    public Photo confirmUpload(ConfirmUploadRequest request) {
+    public Photo confirmUpload(ConfirmUploadRequest request, AuthPrincipal principal) {
         Photo photo = photoRepository.findById(request.getPhotoId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Photo introuvable pour l'identifiant: " + request.getPhotoId()
                 ));
+        eventService.getOwnedEvent(photo.getEventId(), principal.id());
 
         photo.setStatus(Photo.STATUS_PENDING);
         if (request.getWidth() != null) {
@@ -130,8 +133,8 @@ public class PhotoService {
      * Récupère la liste de toutes les photos traitées d'un événement avec leurs URLs de prévisualisation et téléchargement.
      */
     @Transactional(readOnly = true)
-    public List<PhotoDetailDto> getPhotosByEvent(UUID eventId) {
-        eventService.getEventEntityById(eventId);
+    public List<PhotoDetailDto> getPhotosByEvent(UUID eventId, AuthPrincipal principal) {
+        authorizeEventGallery(eventId, principal);
         List<Photo> photos = photoRepository.findByEventIdOrderByCreatedAtDesc(eventId);
 
         return photos.stream()
@@ -145,9 +148,10 @@ public class PhotoService {
      * 2. Exécute une requête vectorielle de similarité cosinus avec pgvector dans PostgreSQL.
      * 3. Renvoie la liste ordonnée des photos correspondantes avec leurs URLs et scores de similarité.
      */
-    @Transactional(readOnly = true)
-    public List<PhotoSearchResultDto> searchPhotosBySelfie(UUID eventId, MultipartFile selfieFile, Double threshold) {
-        eventService.getEventEntityById(eventId);
+    @Transactional
+    public PhotoSearchResponse searchPhotosBySelfie(
+            UUID eventId, MultipartFile selfieFile, Double threshold, AuthPrincipal principal) {
+        authorizeGuestEvent(eventId, principal);
 
         if (selfieFile == null || selfieFile.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le fichier de selfie est requis.");
@@ -164,7 +168,7 @@ public class PhotoService {
                 eventId, matches.size(), searchThreshold);
 
         // 3. Mapping vers DTO avec URLs pré-signées
-        return matches.stream()
+        List<PhotoSearchResultDto> results = matches.stream()
                 .map(match -> {
                     String thumbKey = (match.getThumbnailKey() != null && !match.getThumbnailKey().isBlank())
                             ? match.getThumbnailKey()
@@ -184,14 +188,25 @@ public class PhotoService {
                             .build();
                 })
                 .toList();
+        UUID searchId = guestSearchGrantService.create(eventId, principal.tokenId(),
+                results.stream().map(PhotoSearchResultDto::getPhotoId).toList());
+        return new PhotoSearchResponse(searchId, results);
     }
 
     /**
      * Télécharge un flux ZIP contenant les photos spécifiées (ou toutes les photos de l'événement si aucune sélection).
      */
     @Transactional(readOnly = true)
-    public void streamZipArchive(UUID eventId, List<UUID> photoIds, OutputStream outputStream) {
-        eventService.getEventEntityById(eventId);
+    public void streamZipArchive(
+            UUID eventId, List<UUID> photoIds, UUID searchId, OutputStream outputStream, AuthPrincipal principal) {
+        var event = authorizeEvent(eventId, principal);
+        if (principal.isGuest() && event.getClientAccessMode() == ClientAccessMode.SELF_ONLY) {
+            if (photoIds == null || photoIds.isEmpty() || searchId == null
+                    || !guestSearchGrantService.allowsSearch(searchId, eventId, principal.tokenId(), photoIds)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "En mode SELF_ONLY, seules les photos retournées par votre recherche selfie peuvent être téléchargées.");
+            }
+        }
 
         List<Photo> photosToZip;
         if (photoIds != null && !photoIds.isEmpty()) {
@@ -235,9 +250,10 @@ public class PhotoService {
      * Récupère le flux direct de la photo originale pour affichage ou téléchargement unitaire.
      */
     @Transactional(readOnly = true)
-    public InputStream getPhotoInputStream(UUID photoId) {
+    public InputStream getPhotoInputStream(UUID photoId, AuthPrincipal principal) {
         Photo photo = photoRepository.findById(photoId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Photo introuvable"));
+        authorizePhoto(photo, principal);
         return minioService.getObjectInputStream(photo.getOriginalKey());
     }
 
@@ -245,9 +261,10 @@ public class PhotoService {
      * Récupère le flux direct de la miniature optimisée (thumbnail).
      */
     @Transactional(readOnly = true)
-    public InputStream getThumbnailInputStream(UUID photoId) {
+    public InputStream getThumbnailInputStream(UUID photoId, AuthPrincipal principal) {
         Photo photo = photoRepository.findById(photoId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Photo introuvable"));
+        authorizePhoto(photo, principal);
         String key = (photo.getThumbnailKey() != null && !photo.getThumbnailKey().isBlank())
                 ? photo.getThumbnailKey()
                 : photo.getOriginalKey();
@@ -255,9 +272,42 @@ public class PhotoService {
     }
 
     @Transactional(readOnly = true)
-    public Photo getPhotoEntityById(UUID photoId) {
-        return photoRepository.findById(photoId)
+    public Photo getPhotoEntityById(UUID photoId, AuthPrincipal principal) {
+        Photo photo = photoRepository.findById(photoId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Photo introuvable"));
+        authorizePhoto(photo, principal);
+        return photo;
+    }
+
+    private com.eventface.entity.Event authorizeEvent(UUID eventId, AuthPrincipal principal) {
+        if (principal.isGuest()) {
+            return authorizeGuestEvent(eventId, principal);
+        }
+        return eventService.getOwnedEvent(eventId, principal.id());
+    }
+
+    private com.eventface.entity.Event authorizeGuestEvent(UUID eventId, AuthPrincipal principal) {
+        if (!principal.isGuest() || !eventId.equals(principal.eventId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accès invité invalide pour cet événement.");
+        }
+        return eventService.getEventEntityById(eventId);
+    }
+
+    private void authorizeEventGallery(UUID eventId, AuthPrincipal principal) {
+        var event = authorizeEvent(eventId, principal);
+        if (principal.isGuest() && event.getClientAccessMode() == ClientAccessMode.SELF_ONLY) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Cet événement autorise uniquement la recherche par selfie.");
+        }
+    }
+
+    private void authorizePhoto(Photo photo, AuthPrincipal principal) {
+        var event = authorizeEvent(photo.getEventId(), principal);
+        if (principal.isGuest() && event.getClientAccessMode() == ClientAccessMode.SELF_ONLY
+                && !guestSearchGrantService.allows(event.getId(), principal.tokenId(), photo.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Cette photo n'a pas été retournée par votre recherche selfie.");
+        }
     }
 
     private PhotoDetailDto mapToDetailDto(Photo photo) {

@@ -1,0 +1,2 @@
+ALTER TABLE faces
+    ADD COLUMN IF NOT EXISTS crop_key VARCHAR(255);

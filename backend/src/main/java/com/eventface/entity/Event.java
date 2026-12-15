@@ -33,6 +33,11 @@ public class Event {
     @Column(name = "access_code", nullable = false, unique = true, length = 6)
     private String accessCode;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "client_access_mode", nullable = false, length = 20)
+    @Builder.Default
+    private ClientAccessMode clientAccessMode = ClientAccessMode.ALL_PHOTOS;
+
     @Column(name = "event_date", nullable = false)
     private LocalDate eventDate;
 

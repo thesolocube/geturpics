@@ -1,6 +1,7 @@
 package com.eventface.dto;
 
 import com.eventface.entity.Event;
+import com.eventface.entity.ClientAccessMode;
 import lombok.*;
 
 import java.time.Instant;
@@ -18,6 +19,8 @@ public class EventResponse {
     private String title;
     private String description;
     private String accessCode;
+    private ClientAccessMode clientAccessMode;
+    private String guestToken;
     private LocalDate eventDate;
     private Instant createdAt;
 
@@ -31,6 +34,7 @@ public class EventResponse {
                 .title(event.getTitle())
                 .description(event.getDescription())
                 .accessCode(event.getAccessCode())
+                .clientAccessMode(event.getClientAccessMode())
                 .eventDate(event.getEventDate())
                 .createdAt(event.getCreatedAt())
                 .build();

@@ -14,4 +14,5 @@ import java.util.UUID;
 @AllArgsConstructor
 public class DownloadZipRequest {
     private List<UUID> photoIds;
+    private UUID searchId;
 }
