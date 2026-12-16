@@ -14,15 +14,20 @@ class DatabaseService:
     def _connect(self):
         """Établit la connexion à PostgreSQL."""
         try:
-            self.conn = psycopg2.connect(
-                host=config.DB_HOST,
-                port=config.DB_PORT,
-                dbname=config.DB_NAME,
-                user=config.DB_USER,
-                password=config.DB_PASSWORD,
-            )
-            self.conn.autocommit = False
-            logger.info(f"Connecté à PostgreSQL sur {config.DB_HOST}:{config.DB_PORT}/{config.DB_NAME}")
+            if config.DATABASE_URL:
+                self.conn = psycopg2.connect(config.DATABASE_URL)
+                self.conn.autocommit = False
+                logger.info("Connecté à PostgreSQL via DATABASE_URL")
+            else:
+                self.conn = psycopg2.connect(
+                    host=config.DB_HOST,
+                    port=config.DB_PORT,
+                    dbname=config.DB_NAME,
+                    user=config.DB_USER,
+                    password=config.DB_PASSWORD,
+                )
+                self.conn.autocommit = False
+                logger.info(f"Connecté à PostgreSQL sur {config.DB_HOST}:{config.DB_PORT}/{config.DB_NAME}")
         except Exception as e:
             logger.error(f"Erreur de connexion à PostgreSQL: {e}")
             raise

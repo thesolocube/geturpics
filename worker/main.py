@@ -29,22 +29,29 @@ class PhotoProcessingWorker:
         self.channel = None
         self.is_running = True
         # Démarrage de l'API HTTP d'extraction d'embeddings pour la recherche par selfie
-        self.http_server = start_api_server(self.face_engine, port=5001)
+        self.http_server = start_api_server(self.face_engine, port=config.PORT)
 
     def connect_rabbitmq(self):
         """Tente de se connecter à RabbitMQ avec réessais en cas d'échec."""
-        credentials = pika.PlainCredentials(config.RABBITMQ_USER, config.RABBITMQ_PASSWORD)
-        parameters = pika.ConnectionParameters(
-            host=config.RABBITMQ_HOST,
-            port=config.RABBITMQ_PORT,
-            credentials=credentials,
-            heartbeat=60,
-            blocked_connection_timeout=300
-        )
+        if config.RABBITMQ_URL:
+            parameters = pika.URLParameters(config.RABBITMQ_URL)
+            parameters.heartbeat = 60
+            parameters.blocked_connection_timeout = 300
+            target_desc = "CloudAMQP / RABBITMQ_URL"
+        else:
+            credentials = pika.PlainCredentials(config.RABBITMQ_USER, config.RABBITMQ_PASSWORD)
+            parameters = pika.ConnectionParameters(
+                host=config.RABBITMQ_HOST,
+                port=config.RABBITMQ_PORT,
+                credentials=credentials,
+                heartbeat=60,
+                blocked_connection_timeout=300
+            )
+            target_desc = f"{config.RABBITMQ_HOST}:{config.RABBITMQ_PORT}"
 
         while self.is_running:
             try:
-                logger.info(f"Connexion à RabbitMQ sur {config.RABBITMQ_HOST}:{config.RABBITMQ_PORT}...")
+                logger.info(f"Connexion à RabbitMQ sur {target_desc}...")
                 self.connection = pika.BlockingConnection(parameters)
                 self.channel = self.connection.channel()
 

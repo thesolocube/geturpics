@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import threading
 
@@ -83,10 +84,12 @@ class EmbeddingRequestHandler(BaseHTTPRequestHandler):
         # Sinon, traiter directement les octets reçus (ex: application/octet-stream ou raw image)
         return body
 
-def start_api_server(face_engine, port=5001):
+def start_api_server(face_engine, port=None):
+    if port is None:
+        port = int(os.getenv("PORT", 5001))
     EmbeddingRequestHandler.face_engine = face_engine
     server = HTTPServer(("0.0.0.0", port), EmbeddingRequestHandler)
-    logger.info(f"Serveur HTTP d'extraction d'embeddings IA démarré sur le port {port}...")
+    logger.info(f"Serveur HTTP d'extraction d'embeddings IA démarré sur 0.0.0.0:{port}...")
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
     return server
