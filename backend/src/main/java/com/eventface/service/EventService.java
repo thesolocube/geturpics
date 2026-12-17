@@ -52,10 +52,20 @@ public class EventService {
     }
 
     /**
-     * Récupère la liste de tous les événements créés (pour l'espace photographe).
+     * Récupère la liste de tous les événements créés (pour l'espace invité).
      */
     @Transactional(readOnly = true)
     public java.util.List<EventResponse> getAllEvents(UUID photographerId) {
+        return eventRepository.findByPhotographerIdOrderByCreatedAtDesc(photographerId).stream()
+                .map(EventResponse::fromEntity)
+                .toList();
+    }
+
+    /**
+     * Récupère la liste des événements d'un photographe.
+     */
+    @Transactional(readOnly = true)
+    public java.util.List<EventResponse> getEventsByPhotographer(UUID photographerId) {
         return eventRepository.findByPhotographerIdOrderByCreatedAtDesc(photographerId).stream()
                 .map(EventResponse::fromEntity)
                 .toList();

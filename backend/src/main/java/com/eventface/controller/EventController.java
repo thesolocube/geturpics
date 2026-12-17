@@ -2,12 +2,19 @@ package com.eventface.controller;
 
 import com.eventface.dto.CreateEventRequest;
 import com.eventface.dto.EventResponse;
+<<<<<<< HEAD
 import com.eventface.dto.UpdateAccessModeRequest;
 import com.eventface.security.AuthPrincipal;
 import com.eventface.service.EventService;
 import com.eventface.service.FaceClusterService;
 import com.eventface.dto.FaceClusterDto;
 import com.eventface.dto.NameFaceClusterRequest;
+=======
+import com.eventface.entity.User;
+import com.eventface.security.AuthFilter;
+import com.eventface.service.EventService;
+import jakarta.servlet.http.HttpServletRequest;
+>>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,10 +37,34 @@ public class EventController {
      */
     @PostMapping
     public ResponseEntity<EventResponse> createEvent(
+<<<<<<< HEAD
             @AuthenticationPrincipal AuthPrincipal principal,
             @Valid @RequestBody CreateEventRequest request) {
         EventResponse response = eventService.createEvent(principal.id(), request);
+=======
+            @Valid @RequestBody CreateEventRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        User currentUser = (User) httpRequest.getAttribute(AuthFilter.CURRENT_USER_ATTR);
+        if (currentUser != null) {
+            request.setPhotographerId(currentUser.getId());
+        }
+        EventResponse response = eventService.createEvent(request);
+>>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /**
+     * Liste les événements du photographe connecté (ou tous pour un admin).
+     * GET /api/v1/events/my
+     */
+    @GetMapping("/my")
+    public ResponseEntity<java.util.List<EventResponse>> getMyEvents(HttpServletRequest httpRequest) {
+        User currentUser = (User) httpRequest.getAttribute(AuthFilter.CURRENT_USER_ATTR);
+        if (currentUser != null && "ROLE_ADMIN".equals(currentUser.getRole())) {
+            return ResponseEntity.ok(eventService.getAllEvents());
+        }
+        return ResponseEntity.ok(eventService.getEventsByPhotographer(currentUser.getId()));
     }
 
     /**

@@ -12,6 +12,11 @@ import java.time.LocalDate;
 @AllArgsConstructor
 public class CreateEventRequest {
 
+<<<<<<< HEAD
+=======
+    private UUID photographerId;
+
+>>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
     @NotBlank(message = "Le titre de l'événement est obligatoire")
     @Size(max = 150, message = "Le titre ne doit pas dépasser 150 caractères")
     private String title;
