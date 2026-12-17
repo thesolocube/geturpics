@@ -6,8 +6,6 @@
 // API relative (proxy Nginx sur port 3000 ou Spring Boot sur port 8081)
 const API_BASE = "/api/v1";
 
-<<<<<<< HEAD
-=======
 const TOKEN_STORAGE_KEY = "eventface_token";
 const USER_STORAGE_KEY = "eventface_user";
 
@@ -19,8 +17,6 @@ function loadStoredUser() {
     return null;
   }
 }
-
->>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
 // État global réactif
 const state = {
   currentTab: 'guest',
@@ -47,20 +43,19 @@ const state = {
   photoPollTimer: null
 };
 
-<<<<<<< HEAD
 function apiFetch(path, options = {}) {
   const headers = new Headers(options.headers || {});
   const token = (state.currentTab === 'guest' && state.guestToken)
     ? state.guestToken
-    : localStorage.getItem('eventface-auth-token');
+    : (state.authToken || localStorage.getItem(TOKEN_STORAGE_KEY));
   if (token) headers.set('Authorization', `Bearer ${token}`);
   return fetch(`${API_BASE}${path}`, { ...options, headers });
-=======
+}
+
 function authHeaders(extra = {}) {
   return state.authToken
     ? { ...extra, 'Authorization': `Bearer ${state.authToken}` }
     : { ...extra };
->>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
 }
 
 /* ==========================================================================
@@ -108,11 +103,7 @@ function showToast(message, type = 'info', duration = 4500) {
 document.addEventListener('DOMContentLoaded', async () => {
   initTabs();
   checkApiHealth();
-<<<<<<< HEAD
-  setupPhotographerAuth();
-=======
   setupAuthForms();
->>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
   setupPhotographerForms();
   setupGuestSearch();
   setupDropzone();
@@ -124,9 +115,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     dateInput.value = new Date().toISOString().split('T')[0];
   }
 
-<<<<<<< HEAD
-  restorePhotographerSession();
-=======
   // Vérification de la session stockée
   if (state.authToken) {
     await refreshCurrentUser();
@@ -134,7 +122,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Chargement des événements (invité)
   loadEvents();
->>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
 });
 
 /* ==========================================================================
@@ -160,19 +147,9 @@ function initTabs() {
       }
 
       if (target === 'photographer') {
-<<<<<<< HEAD
-        guestView.style.display = 'none';
-        photographerView.style.display = 'block';
-        updatePhotographerView();
-        if (localStorage.getItem('eventface-auth-token')) loadEvents();
-      } else {
-        photographerView.style.display = 'none';
-        guestView.style.display = 'block';
-=======
         renderPhotographerViewState();
       } else if (target === 'admin') {
         renderAdminViewState();
->>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
       }
     });
   });
@@ -360,11 +337,9 @@ async function loadEvents() {
     }
     if (!res.ok) throw new Error(`Erreur serveur (${res.status})`);
     state.events = await res.json();
-<<<<<<< HEAD
-    renderPhotographerEvents();
-=======
-    renderGuestRecentEvents();
->>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
+    if (typeof renderGuestRecentEvents === 'function') {
+      renderGuestRecentEvents();
+    }
   } catch (err) {
     console.error("Erreur chargement événements:", err);
   }
@@ -710,11 +685,7 @@ async function handleFilesUpload(fileList) {
       if (!putRes.ok) throw new Error(`Échec envoi vers MinIO (${putRes.status})`);
 
       // 3. Confirmation backend (déclenche RabbitMQ -> IA Worker)
-<<<<<<< HEAD
-      const confirmRes = await apiFetch('/photos/confirm', {
-=======
       const confirmRes = await fetch(`${API_BASE}/photos/confirm`, {
->>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ photoId: photoId })

@@ -3,11 +3,11 @@ package com.eventface.config;
 import com.eventface.entity.User;
 import com.eventface.entity.UserStatus;
 import com.eventface.repository.UserRepository;
-import com.eventface.security.PasswordHasher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 public class DataInitializer implements CommandLineRunner {
 
     private final UserRepository userRepository;
-    private final PasswordHasher passwordHasher;
+    private final PasswordEncoder passwordEncoder;
 
     @Value("${app.admin.email:admin@eventface.com}")
     private String adminEmail;
@@ -30,7 +30,7 @@ public class DataInitializer implements CommandLineRunner {
             User admin = User.builder()
                     .email(adminEmail.trim().toLowerCase())
                     .fullName("Administrateur EventFace")
-                    .passwordHash(passwordHasher.hash(adminPassword))
+                    .passwordHash(passwordEncoder.encode(adminPassword))
                     .role("ROLE_ADMIN")
                     .status(UserStatus.APPROVED)
                     .build();

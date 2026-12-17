@@ -9,15 +9,15 @@ import com.eventface.entity.User;
 import com.eventface.entity.UserStatus;
 import com.eventface.repository.EventRepository;
 import com.eventface.repository.UserRepository;
-import com.eventface.security.PasswordHasher;
-import com.eventface.security.TokenService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.eventface.security.JwtService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
@@ -36,16 +36,17 @@ class AuthAndAdminServiceTest {
     @Mock
     private EventRepository eventRepository;
 
-    private PasswordHasher passwordHasher;
-    private TokenService tokenService;
+    @Mock
+    private JwtService jwtService;
+
+    private PasswordEncoder passwordEncoder;
     private AuthService authService;
     private AdminService adminService;
 
     @BeforeEach
     void setUp() {
-        passwordHasher = new PasswordHasher();
-        tokenService = new TokenService("unit-test-secret", 24, new ObjectMapper());
-        authService = new AuthService(userRepository, passwordHasher, tokenService);
+        passwordEncoder = new BCryptPasswordEncoder();
+        authService = new AuthService(userRepository, passwordEncoder, jwtService);
         adminService = new AdminService(userRepository, eventRepository);
     }
 
@@ -74,7 +75,7 @@ class AuthAndAdminServiceTest {
         User pendingUser = User.builder()
                 .id(UUID.randomUUID())
                 .email("pending@example.com")
-                .passwordHash(passwordHasher.hash("password123"))
+                .passwordHash(passwordEncoder.encode("password123"))
                 .role("ROLE_PHOTOGRAPHER")
                 .status(UserStatus.PENDING)
                 .build();
@@ -96,14 +97,15 @@ class AuthAndAdminServiceTest {
                 .id(UUID.randomUUID())
                 .email("ok@example.com")
                 .fullName("Ok Photo")
-                .passwordHash(passwordHasher.hash("password123"))
+                .passwordHash(passwordEncoder.encode("password123"))
                 .role("ROLE_PHOTOGRAPHER")
                 .status(UserStatus.APPROVED)
                 .build();
         when(userRepository.findByEmailIgnoreCase("ok@example.com")).thenReturn(Optional.of(approvedUser));
+        when(jwtService.issuePhotographerToken(approvedUser)).thenReturn("jwt-token-123");
 
         AuthResponse response = authService.login(new LoginRequest("ok@example.com", "password123"));
-        assertNotNull(response.getToken());
+        assertEquals("jwt-token-123", response.getToken());
         assertEquals(UserStatus.APPROVED, response.getUser().getStatus());
     }
 

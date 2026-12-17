@@ -40,7 +40,8 @@ public class SecurityConfig {
                         .requestMatchers("/css/**", "/js/**", "/", "/index.html", "/error").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").hasRole("PHOTOGRAPHER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").hasAnyRole("PHOTOGRAPHER", "ADMIN")
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/events/access").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/photos/events/*").hasAnyRole("PHOTOGRAPHER", "GUEST")
                         .requestMatchers(HttpMethod.POST, "/api/v1/photos/events/*/search-by-selfie").hasRole("GUEST")
@@ -48,7 +49,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/photos/events/*/download-zip").hasAnyRole("PHOTOGRAPHER", "GUEST")
                         .requestMatchers(HttpMethod.GET, "/api/v1/photos/*/thumbnail", "/api/v1/photos/*/view", "/api/v1/photos/*/download")
                         .hasAnyRole("PHOTOGRAPHER", "GUEST")
-                        .requestMatchers("/api/v1/**").hasRole("PHOTOGRAPHER")
+                        .requestMatchers("/api/v1/**").hasAnyRole("PHOTOGRAPHER", "ADMIN")
                         .anyRequest().permitAll())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

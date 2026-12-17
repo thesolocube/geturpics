@@ -240,38 +240,6 @@
          ========================================================== -->
     <section id="photographer-view" style="display:none;">
 
-<<<<<<< HEAD
-      <div id="photographer-auth-screen" class="card">
-        <div class="card-header">
-          <h2 class="card-title">Espace photographe</h2>
-        </div>
-        <p id="photographer-auth-description" class="form-label">Connectez-vous ou créez un compte photographe.</p>
-        <p class="form-label">Vous cherchez vos photos en tant qu’invité ? Utilisez votre code d’accès dans l’espace client.</p>
-        <form id="photographer-auth-form" class="create-event-form">
-          <div class="form-group">
-            <label class="form-label" for="photographer-email">E-mail</label>
-            <input id="photographer-email" class="form-input" type="email" autocomplete="email" required />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="photographer-password">Mot de passe</label>
-            <input id="photographer-password" class="form-input" type="password" minlength="8" autocomplete="current-password" required />
-          </div>
-          <div style="display:flex;gap:.6rem;flex-wrap:wrap;">
-            <button id="photographer-auth-submit" type="submit" class="btn btn-primary">Se connecter</button>
-            <button id="photographer-auth-toggle" type="button" class="btn btn-secondary">Créer un compte</button>
-          </div>
-        </form>
-        <button type="button" class="btn btn-secondary" style="margin-top:1rem;" onclick="switchPortal('guest')">
-          Aller à l’espace client
-        </button>
-      </div>
-
-      <div id="photographer-dashboard" style="display:none;">
-      <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;">
-        <span id="photographer-account-email"></span>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="logoutPhotographer()">Déconnexion</button>
-      </div>
-=======
       <!-- ── Photographer Auth Gate ── -->
       <div id="photographer-auth-section" class="auth-wrapper">
         <div class="card auth-card">
@@ -337,7 +305,6 @@
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="logout()">Déconnexion</button>
         </div>
->>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
 
       <!-- ── Create Event Card ── -->
       <div class="card">
@@ -465,9 +432,6 @@
         <div id="photographer-events-grid" class="events-grid"></div>
       </div>
 
-<<<<<<< HEAD
-      </div>
-=======
       </div><!-- /#photographer-dashboard -->
 
     </section>
@@ -556,8 +520,6 @@
           <div id="admin-photographers-list" class="admin-photographers-list"></div>
         </div>
       </div>
-
->>>>>>> 57d6ade (feat: add admin dashboard and photographer auth/authorization)
     </section>
   </main>
 
