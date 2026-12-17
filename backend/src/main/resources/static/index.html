@@ -62,6 +62,12 @@
         </svg>
         Espace photographe
       </button>
+      <button class="nav-tab" data-tab="admin">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+        Admin
+      </button>
     </nav>
 
     <!-- API connection status -->
@@ -234,36 +240,71 @@
          ========================================================== -->
     <section id="photographer-view" style="display:none;">
 
-      <div id="photographer-auth-screen" class="card">
-        <div class="card-header">
-          <h2 class="card-title">Espace photographe</h2>
+      <!-- ── Photographer Auth Gate ── -->
+      <div id="photographer-auth-section" class="auth-wrapper">
+        <div class="card auth-card">
+          <div class="auth-header">
+            <div class="hero-badge">Espace Photographe</div>
+            <h2 class="auth-title">Accès Photographe</h2>
+            <p class="auth-subtitle">
+              Connectez-vous avec votre compte autorisé ou demandez un accès à l'administrateur.
+            </p>
+          </div>
+
+          <div class="auth-mode-tabs">
+            <button type="button" id="auth-tab-login" class="auth-mode-btn active" onclick="switchPhotographerAuthMode('login')">
+              Connexion
+            </button>
+            <button type="button" id="auth-tab-register" class="auth-mode-btn" onclick="switchPhotographerAuthMode('register')">
+              Demander un accès
+            </button>
+          </div>
+
+          <div id="photographer-auth-status" class="auth-status-banner" style="display:none;"></div>
+
+          <form id="photographer-login-form" class="auth-form">
+            <div class="form-group">
+              <label class="form-label" for="login-email">Email *</label>
+              <input type="email" id="login-email" class="form-input" placeholder="photographe@exemple.com" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="login-password">Mot de passe *</label>
+              <input type="password" id="login-password" class="form-input" placeholder="••••••••" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Se connecter</button>
+          </form>
+
+          <form id="photographer-register-form" class="auth-form" style="display:none;">
+            <div class="form-group">
+              <label class="form-label" for="register-fullname">Nom complet *</label>
+              <input type="text" id="register-fullname" class="form-input" placeholder="Jean Dupont" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="register-email">Email *</label>
+              <input type="email" id="register-email" class="form-input" placeholder="photographe@exemple.com" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="register-password">Mot de passe (min. 6 caractères) *</label>
+              <input type="password" id="register-password" class="form-input" placeholder="••••••••" minlength="6" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Envoyer la demande d'accès</button>
+          </form>
         </div>
-        <p id="photographer-auth-description" class="form-label">Connectez-vous ou créez un compte photographe.</p>
-        <p class="form-label">Vous cherchez vos photos en tant qu’invité ? Utilisez votre code d’accès dans l’espace client.</p>
-        <form id="photographer-auth-form" class="create-event-form">
-          <div class="form-group">
-            <label class="form-label" for="photographer-email">E-mail</label>
-            <input id="photographer-email" class="form-input" type="email" autocomplete="email" required />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="photographer-password">Mot de passe</label>
-            <input id="photographer-password" class="form-input" type="password" minlength="8" autocomplete="current-password" required />
-          </div>
-          <div style="display:flex;gap:.6rem;flex-wrap:wrap;">
-            <button id="photographer-auth-submit" type="submit" class="btn btn-primary">Se connecter</button>
-            <button id="photographer-auth-toggle" type="button" class="btn btn-secondary">Créer un compte</button>
-          </div>
-        </form>
-        <button type="button" class="btn btn-secondary" style="margin-top:1rem;" onclick="switchPortal('guest')">
-          Aller à l’espace client
-        </button>
       </div>
 
+      <!-- ── Photographer Dashboard (shown when authenticated & approved) ── -->
       <div id="photographer-dashboard" style="display:none;">
-      <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;">
-        <span id="photographer-account-email"></span>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="logoutPhotographer()">Déconnexion</button>
-      </div>
+
+        <div class="card session-bar">
+          <div class="session-info">
+            <span class="session-avatar">📷</span>
+            <div>
+              <div id="photographer-user-name" class="session-name">Photographe</div>
+              <div id="photographer-user-email" class="session-email"></div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="logout()">Déconnexion</button>
+        </div>
 
       <!-- ── Create Event Card ── -->
       <div class="card">
@@ -391,6 +432,93 @@
         <div id="photographer-events-grid" class="events-grid"></div>
       </div>
 
+      </div><!-- /#photographer-dashboard -->
+
+    </section>
+
+
+    <!-- ==========================================================
+         ADMIN VIEW
+         ========================================================== -->
+    <section id="admin-view" style="display:none;">
+
+      <!-- ── Admin Auth Gate ── -->
+      <div id="admin-auth-section" class="auth-wrapper">
+        <div class="card auth-card">
+          <div class="auth-header">
+            <div class="hero-badge">Administration</div>
+            <h2 class="auth-title">Espace Administrateur</h2>
+            <p class="auth-subtitle">
+              Connectez-vous pour gérer et autoriser les accès des photographes.
+            </p>
+          </div>
+
+          <div id="admin-auth-status" class="auth-status-banner" style="display:none;"></div>
+
+          <form id="admin-login-form" class="auth-form">
+            <div class="form-group">
+              <label class="form-label" for="admin-login-email">Email administrateur *</label>
+              <input type="email" id="admin-login-email" class="form-input" placeholder="admin@eventface.com" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="admin-login-password">Mot de passe *</label>
+              <input type="password" id="admin-login-password" class="form-input" placeholder="••••••••" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Connexion Admin</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- ── Admin Dashboard ── -->
+      <div id="admin-dashboard" style="display:none;">
+        <div class="card session-bar">
+          <div class="session-info">
+            <span class="session-avatar">🛡️</span>
+            <div>
+              <div class="session-name">Administrateur</div>
+              <div id="admin-user-email" class="session-email"></div>
+            </div>
+          </div>
+          <div style="display:flex; gap:0.5rem;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="loadAdminData()">Rafraîchir</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="logout()">Déconnexion</button>
+          </div>
+        </div>
+
+        <!-- Stats -->
+        <div class="admin-stats-grid">
+          <div class="card stat-card stat-pending">
+            <div class="stat-label">En attente</div>
+            <div id="admin-stat-pending" class="stat-value">0</div>
+          </div>
+          <div class="card stat-card stat-approved">
+            <div class="stat-label">Autorisés</div>
+            <div id="admin-stat-approved" class="stat-value">0</div>
+          </div>
+          <div class="card stat-card stat-rejected">
+            <div class="stat-label">Refusés</div>
+            <div id="admin-stat-rejected" class="stat-value">0</div>
+          </div>
+          <div class="card stat-card">
+            <div class="stat-label">Total photographes</div>
+            <div id="admin-stat-total" class="stat-value">0</div>
+          </div>
+        </div>
+
+        <!-- Photographers Management Card -->
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap; gap:1rem;">
+            <h2 class="card-title">Gestion des accès photographes</h2>
+            <div class="admin-filters">
+              <button type="button" class="filter-pill active" data-filter="ALL" onclick="setAdminFilter('ALL')">Tous</button>
+              <button type="button" class="filter-pill" data-filter="PENDING" onclick="setAdminFilter('PENDING')">En attente</button>
+              <button type="button" class="filter-pill" data-filter="APPROVED" onclick="setAdminFilter('APPROVED')">Autorisés</button>
+              <button type="button" class="filter-pill" data-filter="REJECTED" onclick="setAdminFilter('REJECTED')">Refusés</button>
+            </div>
+          </div>
+
+          <div id="admin-photographers-list" class="admin-photographers-list"></div>
+        </div>
       </div>
     </section>
   </main>

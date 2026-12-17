@@ -6,10 +6,26 @@
 // API relative (proxy Nginx sur port 3000 ou Spring Boot sur port 8081)
 const API_BASE = "/api/v1";
 
+const TOKEN_STORAGE_KEY = "eventface_token";
+const USER_STORAGE_KEY = "eventface_user";
+
+function loadStoredUser() {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 // État global réactif
 const state = {
   currentTab: 'guest',
+  authToken: localStorage.getItem(TOKEN_STORAGE_KEY) || null,
+  currentUser: loadStoredUser(),
+  adminFilter: 'ALL',
+  adminPhotographers: [],
   events: [],
+  myEvents: [],
   selectedEvent: null,
   photos: [],
   activeGalleryList: [],
@@ -31,9 +47,15 @@ function apiFetch(path, options = {}) {
   const headers = new Headers(options.headers || {});
   const token = (state.currentTab === 'guest' && state.guestToken)
     ? state.guestToken
-    : localStorage.getItem('eventface-auth-token');
+    : (state.authToken || localStorage.getItem(TOKEN_STORAGE_KEY));
   if (token) headers.set('Authorization', `Bearer ${token}`);
   return fetch(`${API_BASE}${path}`, { ...options, headers });
+}
+
+function authHeaders(extra = {}) {
+  return state.authToken
+    ? { ...extra, 'Authorization': `Bearer ${state.authToken}` }
+    : { ...extra };
 }
 
 /* ==========================================================================
@@ -78,10 +100,10 @@ function showToast(message, type = 'info', duration = 4500) {
 /* ==========================================================================
    2. INITIALISATION AU CHARGEMENT DU DOM
    ========================================================================== */
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   initTabs();
   checkApiHealth();
-  setupPhotographerAuth();
+  setupAuthForms();
   setupPhotographerForms();
   setupGuestSearch();
   setupDropzone();
@@ -93,7 +115,13 @@ document.addEventListener('DOMContentLoaded', () => {
     dateInput.value = new Date().toISOString().split('T')[0];
   }
 
-  restorePhotographerSession();
+  // Vérification de la session stockée
+  if (state.authToken) {
+    await refreshCurrentUser();
+  }
+
+  // Chargement des événements (invité)
+  loadEvents();
 });
 
 /* ==========================================================================
@@ -110,15 +138,18 @@ function initTabs() {
 
       const guestView = document.getElementById('guest-view');
       const photographerView = document.getElementById('photographer-view');
+      const adminView = document.getElementById('admin-view');
+
+      guestView.style.display = target === 'guest' ? 'block' : 'none';
+      photographerView.style.display = target === 'photographer' ? 'block' : 'none';
+      if (adminView) {
+        adminView.style.display = target === 'admin' ? 'block' : 'none';
+      }
 
       if (target === 'photographer') {
-        guestView.style.display = 'none';
-        photographerView.style.display = 'block';
-        updatePhotographerView();
-        if (localStorage.getItem('eventface-auth-token')) loadEvents();
-      } else {
-        photographerView.style.display = 'none';
-        guestView.style.display = 'block';
+        renderPhotographerViewState();
+      } else if (target === 'admin') {
+        renderAdminViewState();
       }
     });
   });
@@ -259,7 +290,7 @@ function setupPhotographerForms() {
     try {
       const res = await apiFetch('/events', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           title,
           eventDate,
@@ -268,6 +299,11 @@ function setupPhotographerForms() {
         })
       });
 
+      if (res.status === 401 || res.status === 403) {
+        const errData = await res.json().catch(() => ({}));
+        handleAuthExpired(errData.message || "Accès non autorisé.");
+        return;
+      }
       if (!res.ok) throw new Error(`Erreur serveur (${res.status})`);
       const newEvent = await res.json();
 
@@ -277,6 +313,7 @@ function setupPhotographerForms() {
       form.reset();
       dateInput.value = new Date().toISOString().split('T')[0];
 
+      await loadMyEvents();
       await loadEvents();
       selectPhotographerEvent(newEvent.id);
     } catch (err) {
@@ -300,9 +337,30 @@ async function loadEvents() {
     }
     if (!res.ok) throw new Error(`Erreur serveur (${res.status})`);
     state.events = await res.json();
-    renderPhotographerEvents();
+    if (typeof renderGuestRecentEvents === 'function') {
+      renderGuestRecentEvents();
+    }
   } catch (err) {
     console.error("Erreur chargement événements:", err);
+  }
+}
+
+async function loadMyEvents() {
+  if (!state.authToken) return;
+  try {
+    const res = await fetch(`${API_BASE}/events/my`, {
+      headers: authHeaders()
+    });
+    if (res.status === 401 || res.status === 403) {
+      const errData = await res.json().catch(() => ({}));
+      handleAuthExpired(errData.message || "Session expirée.");
+      return;
+    }
+    if (!res.ok) return;
+    state.myEvents = await res.json();
+    renderPhotographerEvents();
+  } catch (err) {
+    console.error("Erreur chargement mes événements:", err);
   }
 }
 
@@ -310,7 +368,7 @@ function renderPhotographerEvents() {
   const grid = document.getElementById('photographer-events-grid');
   if (!grid) return;
 
-  if (!state.events || state.events.length === 0) {
+  if (!state.myEvents || state.myEvents.length === 0) {
     grid.innerHTML = `
       <div class="empty-state" style="grid-column:1/-1;">
         <div class="empty-icon">📁</div>
@@ -320,7 +378,7 @@ function renderPhotographerEvents() {
     return;
   }
 
-  grid.innerHTML = state.events.map(evt => `
+  grid.innerHTML = state.myEvents.map(evt => `
     <div class="event-card">
       <div>
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem; margin-bottom:0.75rem;">
@@ -349,7 +407,7 @@ function renderPhotographerEvents() {
 }
 
 async function selectPhotographerEvent(eventId) {
-  const evt = state.events.find(e => e.id === eventId);
+  const evt = state.myEvents.find(e => e.id === eventId) || state.events.find(e => e.id === eventId);
   if (!evt) return;
 
   state.selectedEvent = evt;
@@ -595,7 +653,7 @@ async function handleFilesUpload(fileList) {
       // 1. Demande d'URL pré-signée PUT
       const urlRes = await apiFetch('/photos/upload-url', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           eventId: state.selectedEvent.id,
           filename: file.name,
@@ -603,6 +661,11 @@ async function handleFilesUpload(fileList) {
         })
       });
 
+      if (urlRes.status === 401 || urlRes.status === 403) {
+        const errData = await urlRes.json().catch(() => ({}));
+        handleAuthExpired(errData.message || "Accès non autorisé.");
+        return;
+      }
       if (!urlRes.ok) throw new Error(`Erreur génération URL (${urlRes.status})`);
       const { photoId, uploadUrl } = await urlRes.json();
 
@@ -622,9 +685,9 @@ async function handleFilesUpload(fileList) {
       if (!putRes.ok) throw new Error(`Échec envoi vers MinIO (${putRes.status})`);
 
       // 3. Confirmation backend (déclenche RabbitMQ -> IA Worker)
-      const confirmRes = await apiFetch('/photos/confirm', {
+      const confirmRes = await fetch(`${API_BASE}/photos/confirm`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ photoId: photoId })
       });
       if (!confirmRes.ok) throw new Error(`Erreur confirmation (${confirmRes.status})`);
@@ -1241,5 +1304,367 @@ function formatDate(dateStr) {
     });
   } catch {
     return dateStr;
+  }
+}
+
+
+/* ==========================================================================
+   11. AUTHENTIFICATION & ESPACE ADMIN
+   ========================================================================== */
+function saveAuthSession(token, user) {
+  state.authToken = token;
+  state.currentUser = user;
+  if (token && user) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  } else {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(USER_STORAGE_KEY);
+  }
+}
+
+async function refreshCurrentUser() {
+  if (!state.authToken) return;
+  try {
+    const res = await fetch(`${API_BASE}/auth/me`, { headers: authHeaders() });
+    if (!res.ok) {
+      saveAuthSession(null, null);
+      return;
+    }
+    const user = await res.json();
+    saveAuthSession(state.authToken, user);
+  } catch {
+    // Ignore transient network errors
+  }
+}
+
+function logout() {
+  saveAuthSession(null, null);
+  state.myEvents = [];
+  state.selectedEvent = null;
+  const manageSection = document.getElementById('manage-event-section');
+  if (manageSection) manageSection.style.display = 'none';
+  showToast("Vous avez été déconnecté.", "info");
+  renderPhotographerViewState();
+  renderAdminViewState();
+}
+
+function handleAuthExpired(message) {
+  saveAuthSession(null, null);
+  showToast(message || "Session expirée ou accès révoqué.", "error", 6000);
+  renderPhotographerViewState();
+  renderAdminViewState();
+}
+
+function switchPhotographerAuthMode(mode) {
+  const loginForm = document.getElementById('photographer-login-form');
+  const registerForm = document.getElementById('photographer-register-form');
+  const loginTab = document.getElementById('auth-tab-login');
+  const registerTab = document.getElementById('auth-tab-register');
+  const statusBanner = document.getElementById('photographer-auth-status');
+
+  if (statusBanner) statusBanner.style.display = 'none';
+
+  if (mode === 'register') {
+    loginForm.style.display = 'none';
+    registerForm.style.display = 'block';
+    loginTab.classList.remove('active');
+    registerTab.classList.add('active');
+  } else {
+    registerForm.style.display = 'none';
+    loginForm.style.display = 'block';
+    registerTab.classList.remove('active');
+    loginTab.classList.add('active');
+  }
+}
+
+function showAuthBanner(elementId, message, type = 'warning') {
+  const el = document.getElementById(elementId);
+  if (!el) return;
+  el.className = `auth-status-banner auth-status-${type}`;
+  el.textContent = message;
+  el.style.display = 'block';
+}
+
+function setupAuthForms() {
+  const loginForm = document.getElementById('photographer-login-form');
+  if (loginForm) {
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+      const btn = loginForm.querySelector('button[type="submit"]');
+      setButtonLoading(btn, true, "Connexion...");
+
+      try {
+        const res = await fetch(`${API_BASE}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showAuthBanner('photographer-auth-status', data.message || "Échec de connexion.", res.status === 403 ? 'warning' : 'error');
+          return;
+        }
+        saveAuthSession(data.token, data.user);
+        loginForm.reset();
+        const banner = document.getElementById('photographer-auth-status');
+        if (banner) banner.style.display = 'none';
+        showToast("Connexion réussie !", "success");
+        renderPhotographerViewState();
+      } catch (err) {
+        showAuthBanner('photographer-auth-status', "Erreur réseau lors de la connexion.", 'error');
+      } finally {
+        setButtonLoading(btn, false, "Se connecter");
+      }
+    });
+  }
+
+  const registerForm = document.getElementById('photographer-register-form');
+  if (registerForm) {
+    registerForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fullName = document.getElementById('register-fullname').value.trim();
+      const email = document.getElementById('register-email').value.trim();
+      const password = document.getElementById('register-password').value;
+      const btn = registerForm.querySelector('button[type="submit"]');
+      setButtonLoading(btn, true, "Envoi en cours...");
+
+      try {
+        const res = await fetch(`${API_BASE}/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fullName, email, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showAuthBanner('photographer-auth-status', data.message || "Erreur lors de l'inscription.", 'error');
+          return;
+        }
+        registerForm.reset();
+        showAuthBanner('photographer-auth-status', data.message || "Demande envoyée ! En attente de validation par un administrateur.", 'success');
+        showToast("Demande d'accès envoyée !", "success");
+      } catch (err) {
+        showAuthBanner('photographer-auth-status', "Erreur réseau lors de l'inscription.", 'error');
+      } finally {
+        setButtonLoading(btn, false, "Envoyer la demande d'accès");
+      }
+    });
+  }
+
+  const adminLoginForm = document.getElementById('admin-login-form');
+  if (adminLoginForm) {
+    adminLoginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('admin-login-email').value.trim();
+      const password = document.getElementById('admin-login-password').value;
+      const btn = adminLoginForm.querySelector('button[type="submit"]');
+      setButtonLoading(btn, true, "Connexion...");
+
+      try {
+        const res = await fetch(`${API_BASE}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showAuthBanner('admin-auth-status', data.message || "Identifiants invalides.", 'error');
+          return;
+        }
+        if (!data.user || data.user.role !== 'ROLE_ADMIN') {
+          showAuthBanner('admin-auth-status', "Ce compte n'a pas les droits administrateur.", 'error');
+          return;
+        }
+        saveAuthSession(data.token, data.user);
+        adminLoginForm.reset();
+        const banner = document.getElementById('admin-auth-status');
+        if (banner) banner.style.display = 'none';
+        showToast("Connecté à l'espace administrateur.", "success");
+        renderAdminViewState();
+      } catch (err) {
+        showAuthBanner('admin-auth-status', "Erreur réseau lors de la connexion.", 'error');
+      } finally {
+        setButtonLoading(btn, false, "Connexion Admin");
+      }
+    });
+  }
+}
+
+function renderPhotographerViewState() {
+  const authSection = document.getElementById('photographer-auth-section');
+  const dashboard = document.getElementById('photographer-dashboard');
+  if (!authSection || !dashboard) return;
+
+  const user = state.currentUser;
+  const isApproved = user && state.authToken && user.status === 'APPROVED';
+
+  if (isApproved) {
+    authSection.style.display = 'none';
+    dashboard.style.display = 'block';
+    const nameEl = document.getElementById('photographer-user-name');
+    const emailEl = document.getElementById('photographer-user-email');
+    if (nameEl) nameEl.textContent = user.fullName || 'Photographe';
+    if (emailEl) emailEl.textContent = user.email || '';
+    loadMyEvents();
+  } else {
+    dashboard.style.display = 'none';
+    authSection.style.display = 'block';
+  }
+}
+
+function renderAdminViewState() {
+  const authSection = document.getElementById('admin-auth-section');
+  const dashboard = document.getElementById('admin-dashboard');
+  if (!authSection || !dashboard) return;
+
+  const user = state.currentUser;
+  const isAdmin = user && state.authToken && user.role === 'ROLE_ADMIN';
+
+  if (isAdmin) {
+    authSection.style.display = 'none';
+    dashboard.style.display = 'block';
+    const emailEl = document.getElementById('admin-user-email');
+    if (emailEl) emailEl.textContent = user.email || '';
+    loadAdminData();
+  } else {
+    dashboard.style.display = 'none';
+    authSection.style.display = 'block';
+    if (user && state.authToken && user.role !== 'ROLE_ADMIN') {
+      showAuthBanner('admin-auth-status', `Connecté en tant que ${user.email}. Veuillez vous connecter avec un compte administrateur.`, 'warning');
+    }
+  }
+}
+
+async function loadAdminData() {
+  if (!state.authToken) return;
+  try {
+    const [statsRes, listRes] = await Promise.all([
+      fetch(`${API_BASE}/admin/stats`, { headers: authHeaders() }),
+      fetch(`${API_BASE}/admin/photographers`, { headers: authHeaders() })
+    ]);
+
+    if (statsRes.status === 401 || statsRes.status === 403 || listRes.status === 401 || listRes.status === 403) {
+      handleAuthExpired("Accès administrateur requis.");
+      return;
+    }
+
+    if (statsRes.ok) {
+      const stats = await statsRes.json();
+      document.getElementById('admin-stat-pending').textContent = stats.pendingCount ?? 0;
+      document.getElementById('admin-stat-approved').textContent = stats.approvedCount ?? 0;
+      document.getElementById('admin-stat-rejected').textContent = stats.rejectedCount ?? 0;
+      document.getElementById('admin-stat-total').textContent = stats.totalCount ?? 0;
+    }
+
+    if (listRes.ok) {
+      state.adminPhotographers = await listRes.json();
+      renderAdminPhotographers();
+    }
+  } catch (err) {
+    showToast("Erreur lors du chargement des données admin.", "error");
+  }
+}
+
+function setAdminFilter(filter) {
+  state.adminFilter = filter;
+  document.querySelectorAll('.filter-pill').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.filter === filter);
+  });
+  renderAdminPhotographers();
+}
+
+function renderAdminPhotographers() {
+  const container = document.getElementById('admin-photographers-list');
+  if (!container) return;
+
+  const list = state.adminFilter === 'ALL'
+    ? state.adminPhotographers
+    : state.adminPhotographers.filter(p => p.status === state.adminFilter);
+
+  if (!list || list.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">👥</div>
+        <h3>Aucun photographe dans cette catégorie</h3>
+        <p>Les demandes d'accès des photographes apparaîtront ici.</p>
+      </div>`;
+    return;
+  }
+
+  const statusLabels = {
+    PENDING: { label: 'En attente', cls: 'badge-pending' },
+    APPROVED: { label: 'Autorisé', cls: 'badge-approved' },
+    REJECTED: { label: 'Refusé', cls: 'badge-rejected' }
+  };
+
+  container.innerHTML = list.map(p => {
+    const st = statusLabels[p.status] || { label: p.status, cls: '' };
+    const createdDate = p.createdAt ? new Date(p.createdAt).toLocaleDateString('fr-FR', {
+      day: '2-digit', month: 'short', year: 'numeric'
+    }) : '-';
+
+    let actionsHtml = '';
+    if (p.status === 'PENDING') {
+      actionsHtml = `
+        <button type="button" class="btn btn-success btn-sm" onclick="updatePhotographerAccess('${p.id}', 'approve')">✓ Autoriser</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="updatePhotographerAccess('${p.id}', 'reject')">✕ Refuser</button>
+      `;
+    } else if (p.status === 'APPROVED') {
+      actionsHtml = `
+        <button type="button" class="btn btn-danger btn-sm" onclick="updatePhotographerAccess('${p.id}', 'reject')">Révoquer l'accès</button>
+      `;
+    } else {
+      actionsHtml = `
+        <button type="button" class="btn btn-success btn-sm" onclick="updatePhotographerAccess('${p.id}', 'approve')">✓ Ré-autoriser</button>
+      `;
+    }
+
+    return `
+      <div class="photographer-row">
+        <div class="photographer-info">
+          <div class="photographer-name-line">
+            <span class="photographer-name">${escapeHtml(p.fullName || 'Sans nom')}</span>
+            <span class="status-pill ${st.cls}">${st.label}</span>
+          </div>
+          <div class="photographer-meta">
+            <span>✉️ ${escapeHtml(p.email)}</span>
+            <span>📅 Inscrit le ${createdDate}</span>
+            <span>📁 ${p.eventCount ?? 0} événement(s)</span>
+          </div>
+        </div>
+        <div class="photographer-actions">
+          ${actionsHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function updatePhotographerAccess(photographerId, action) {
+  try {
+    const res = await fetch(`${API_BASE}/admin/photographers/${photographerId}/${action}`, {
+      method: 'POST',
+      headers: authHeaders()
+    });
+    if (res.status === 401 || res.status === 403) {
+      handleAuthExpired("Accès administrateur requis.");
+      return;
+    }
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || `Erreur (${res.status})`);
+    }
+    const updated = await res.json();
+    showToast(
+      action === 'approve'
+        ? `✅ Accès autorisé pour ${updated.fullName || updated.email}`
+        : `🚫 Accès refusé/révoqué pour ${updated.fullName || updated.email}`,
+      action === 'approve' ? 'success' : 'info'
+    );
+    await loadAdminData();
+  } catch (err) {
+    showToast(`Erreur : ${err.message}`, "error");
   }
 }

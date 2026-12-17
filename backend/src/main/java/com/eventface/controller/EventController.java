@@ -37,6 +37,16 @@ public class EventController {
     }
 
     /**
+     * Liste les événements du photographe connecté.
+     * GET /api/v1/events/my
+     */
+    @GetMapping("/my")
+    public ResponseEntity<java.util.List<EventResponse>> getMyEvents(
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        return ResponseEntity.ok(eventService.getAllEvents(principal.id()));
+    }
+
+    /**
      * Liste tous les événements (pour le dashboard du photographe).
      * GET /api/v1/events
      */

@@ -1,5 +1,8 @@
 package com.eventface.security;
 
+import com.eventface.entity.User;
+import com.eventface.entity.UserStatus;
+import com.eventface.repository.UserRepository;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -20,6 +23,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
+    private final UserRepository userRepository;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -32,9 +36,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             try {
                 AuthPrincipal principal = jwtService.parse(token);
-                var authentication = new UsernamePasswordAuthenticationToken(
-                        principal, token, List.of(new SimpleGrantedAuthority(principal.role())));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                boolean allowed = "ROLE_GUEST".equals(principal.role());
+                if (!allowed) {
+                    User user = userRepository.findById(principal.id()).orElse(null);
+                    allowed = user != null && user.getStatus() == UserStatus.APPROVED;
+                }
+                if (allowed) {
+                    var authentication = new UsernamePasswordAuthenticationToken(
+                            principal, token, List.of(new SimpleGrantedAuthority(principal.role())));
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
             } catch (JwtException | IllegalArgumentException ignored) {
                 SecurityContextHolder.clearContext();
             }
