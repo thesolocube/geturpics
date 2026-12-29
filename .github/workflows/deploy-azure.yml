@@ -1,0 +1,40 @@
+name: CD — Deploy to Azure VM
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+
+jobs:
+  deploy:
+    name: Deploy EventFace to Azure
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy via SSH on Azure VM
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.AZURE_HOST }}
+          username: ${{ secrets.AZURE_USER }}
+          key: ${{ secrets.AZURE_SSH_KEY }}
+          script: |
+            set -e
+            cd ~/geturpics
+            git pull
+            docker compose -f docker-compose.azure.yml up -d --build
+
+      - name: Post-deployment API Healthcheck
+        run: |
+          echo "Waiting for services to become ready..."
+          sleep 10
+          for i in 1 2 3 4 5; do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "http://${{ secrets.AZURE_HOST }}/api/v1/events/access?code=HEALTHCHECK" || true)
+            if [ "$STATUS" = "200" ] || [ "$STATUS" = "404" ]; then
+              echo "API is up (HTTP $STATUS)"
+              exit 0
+            fi
+            echo "Attempt $i: HTTP $STATUS, retrying in 5s..."
+            sleep 5
+          done
+          curl -fsS "http://${{ secrets.AZURE_HOST }}/api/v1/events/access?code=HEALTHCHECK"

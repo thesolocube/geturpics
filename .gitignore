@@ -36,4 +36,16 @@ venv/
 
 # Environment variables
 .env
-.env.local
+.env.*
+!.env.example
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+tfplan
+
+# Keys & Secrets
+*.pem
+*.key
