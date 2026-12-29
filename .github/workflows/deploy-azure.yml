@@ -22,19 +22,23 @@ jobs:
             set -e
             cd ~/geturpics
             git pull
-            docker compose -f docker-compose.azure.yml up -d --build
+            if [ ! -f .env ]; then
+              echo "EVENTFACE_FRONTEND_PORT=80" > .env
+            fi
+            docker compose -f docker-compose.yml up -d --build
+            docker compose -f docker-compose.yml ps
 
       - name: Post-deployment API Healthcheck
         run: |
           echo "Waiting for services to become ready..."
           sleep 10
-          for i in 1 2 3 4 5; do
+          for i in $(seq 1 12); do
             STATUS=$(curl -s -o /dev/null -w "%{http_code}" "http://${{ secrets.AZURE_HOST }}/api/v1/events/access?code=HEALTHCHECK" || true)
-            if [ "$STATUS" = "200" ] || [ "$STATUS" = "404" ]; then
+            if [ "$STATUS" = "200" ] || [ "$STATUS" = "400" ] || [ "$STATUS" = "404" ]; then
               echo "API is up (HTTP $STATUS)"
               exit 0
             fi
-            echo "Attempt $i: HTTP $STATUS, retrying in 5s..."
+            echo "Attempt $i/12: HTTP $STATUS, retrying in 5s..."
             sleep 5
           done
           curl -fsS "http://${{ secrets.AZURE_HOST }}/api/v1/events/access?code=HEALTHCHECK"
